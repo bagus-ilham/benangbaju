@@ -163,8 +163,10 @@ export function useCheckoutFlow() {
 
   useEffect(() => {
     if (isMalaysia && feeConfigs.length > 0) {
-      const qrisConfig = feeConfigs.find((c) => c.channel_code === 'QRIS' && c.is_active)
-      if (qrisConfig && selectedChannel?.channel_code !== 'QRIS') {
+      const qrisConfig =
+        feeConfigs.find((c) => c.channel_code === 'QRIS' && c.is_active) ||
+        feeConfigs.find((c) => c.channel_code?.toUpperCase() === 'QRIS' && c.is_active)
+      if (qrisConfig && selectedChannel?.channel_code?.toUpperCase() !== 'QRIS') {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setSelectedChannel(qrisConfig)
       }

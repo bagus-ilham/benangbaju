@@ -57,6 +57,31 @@ export function calculateChannelFeeMyr(
   return Math.max(0, feeMyr)
 }
 
+const CHANNEL_ALIAS_MAP: Record<string, string> = {
+  QRIS: 'QRIS',
+  BCA_VA: 'VIRTUAL_ACCOUNT_BCA',
+  MANDIRI_VA: 'VIRTUAL_ACCOUNT_BANK_MANDIRI',
+  VIRTUAL_ACCOUNT_MANDIRI: 'VIRTUAL_ACCOUNT_BANK_MANDIRI',
+  BNI_VA: 'VIRTUAL_ACCOUNT_BNI',
+  BRI_VA: 'VIRTUAL_ACCOUNT_BRI',
+  PERMATA_VA: 'VIRTUAL_ACCOUNT_BANK_PERMATA',
+  VIRTUAL_ACCOUNT_PERMATA: 'VIRTUAL_ACCOUNT_BANK_PERMATA',
+  CIMB_VA: 'VIRTUAL_ACCOUNT_CIMB',
+  DOKU_VA: 'VIRTUAL_ACCOUNT_DOKU',
+  DANA: 'EMONEY_DANA',
+  OVO: 'EMONEY_OVO',
+  SHOPEEPAY: 'EMONEY_SHOPEEPAY',
+  EMONEY_SHOPEE_PAY: 'EMONEY_SHOPEEPAY',
+  ALFAMART: 'ONLINE_TO_OFFLINE_ALFA',
+  ALFA: 'ONLINE_TO_OFFLINE_ALFA',
+  INDOMARET: 'ONLINE_TO_OFFLINE_INDOMARET',
+}
+
+function getCanonicalChannelKey(channelCode?: string | null): string {
+  const upper = (channelCode || '').trim().toUpperCase()
+  return CHANNEL_ALIAS_MAP[upper] || upper
+}
+
 const CATEGORY_LABELS: Record<string, { label: string; iconName: HandDrawnIconName }> = {
   virtual_account: { label: 'Virtual Account (Transfer Bank)', iconName: 'tag' },
   qris: { label: 'QRIS (Semua Aplikasi Bank & E-Wallet)', iconName: 'sparkles' },
@@ -84,7 +109,26 @@ export function PaymentMethodSelector({
     baseAmountMyr != null ? baseAmountMyr : Number((baseAmount / myrExchangeRate).toFixed(2))
 
   const activeConfigs = useMemo(() => {
-    const list = (feeConfigs || []).filter((c) => c.is_active)
+    const activeList = (feeConfigs || []).filter((c) => c.is_active)
+
+    // Deduplicate channels that share the same canonical DOKU code (e.g. 'QRIS' & 'qris'),
+    // preferring canonical uppercase codes over legacy shorthand aliases.
+    const dedupedMap = new Map<string, PaymentFeeConfig>()
+    for (const cfg of activeList) {
+      const key = getCanonicalChannelKey(cfg.channel_code)
+      const existing = dedupedMap.get(key)
+      if (!existing) {
+        dedupedMap.set(key, cfg)
+      } else {
+        const isCurrentCanonical = cfg.channel_code === key || cfg.channel_code === cfg.channel_code.toUpperCase()
+        const isExistingCanonical = existing.channel_code === key || existing.channel_code === existing.channel_code.toUpperCase()
+        if (isCurrentCanonical && !isExistingCanonical) {
+          dedupedMap.set(key, cfg)
+        }
+      }
+    }
+
+    const list = Array.from(dedupedMap.values())
     if (isMalaysia) {
       // In Malaysia, only cross-border QRIS (DuitNow) is supported
       return list.filter((c) => c.category === 'qris' || c.channel_code?.toUpperCase() === 'QRIS')
