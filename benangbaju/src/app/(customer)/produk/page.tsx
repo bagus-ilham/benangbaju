@@ -14,6 +14,8 @@ async function getCachedCatalogData(
   categorySlug?: string,
   sortBy?: 'newest' | 'featured' | 'price-low' | 'price-high' | 'popular',
   searchQuery?: string,
+  minPrice?: number,
+  maxPrice?: number,
   page?: number,
   limit?: number
 ) {
@@ -26,6 +28,8 @@ async function getCachedCatalogData(
       categorySlug,
       sortBy,
       searchQuery,
+      minPrice,
+      maxPrice,
       page,
       limit,
     }),
@@ -56,6 +60,11 @@ async function CatalogContent({
       ? sortParam
       : 'newest'
   const searchQuery = typeof params.q === 'string' ? params.q : undefined
+  const rawMin = typeof params.harga_min === 'string' ? Number(params.harga_min) : undefined
+  const rawMax = typeof params.harga_max === 'string' ? Number(params.harga_max) : undefined
+  const minPrice = rawMin !== undefined && !Number.isNaN(rawMin) && rawMin >= 0 ? rawMin : undefined
+  const maxPrice = rawMax !== undefined && !Number.isNaN(rawMax) && rawMax > 0 ? rawMax : undefined
+  const inStockOnly = params.stok === '1'
   const page = typeof params.halaman === 'string' ? Number(params.halaman) : 1
   const limit = 12
 
@@ -63,7 +72,15 @@ async function CatalogContent({
   let isError = false
 
   try {
-    data = await getCachedCatalogData(categorySlug, sortBy, searchQuery, page, limit)
+    data = await getCachedCatalogData(
+      categorySlug,
+      sortBy,
+      searchQuery,
+      minPrice,
+      maxPrice,
+      page,
+      limit
+    )
   } catch (error) {
     console.error('Error fetching catalog data:', error)
     isError = true
@@ -100,6 +117,9 @@ async function CatalogContent({
         categorySlug,
         sortBy,
         searchQuery,
+        minPrice,
+        maxPrice,
+        inStockOnly,
         page,
         limit,
       }}
@@ -119,13 +139,13 @@ export default function CatalogPage({ searchParams }: CatalogPageProps): React.J
           />
           <PageContainer className="py-10 page-content">
             <div className="flex flex-col md:flex-row md:space-x-8">
-              <aside className="hidden md:block w-48 flex-shrink-0 space-y-6">
-                <div className="space-y-4">
-                  <div className="h-4 w-20 bg-neutral-200/80 animate-pulse" />
+              <aside className="hidden md:block w-56 flex-shrink-0 space-y-6">
+                <div className="bg-brand-card border border-brand-plum/10 rounded-2xl p-5 space-y-4">
+                  <div className="h-4 w-24 bg-brand-surface animate-pulse rounded" />
                   <div className="space-y-2">
-                    <div className="h-3 w-full bg-neutral-200/80 animate-pulse" />
-                    <div className="h-3 w-3/4 bg-neutral-200/80 animate-pulse" />
-                    <div className="h-3 w-5/6 bg-neutral-200/80 animate-pulse" />
+                    <div className="h-8 w-full bg-brand-surface/70 animate-pulse rounded-xl" />
+                    <div className="h-8 w-full bg-brand-surface/70 animate-pulse rounded-xl" />
+                    <div className="h-8 w-full bg-brand-surface/70 animate-pulse rounded-xl" />
                   </div>
                 </div>
               </aside>

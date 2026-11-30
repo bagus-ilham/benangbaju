@@ -103,7 +103,8 @@ function LoginContent({ hasGoogleAuth }: { hasGoogleAuth: boolean }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card bordered={true} className="w-full max-w-md shadow-lg p-8 md:p-10 border-neutral-200">
+      <Card variant="elevated" bordered={true} className="w-full max-w-md p-8 md:p-10 relative overflow-hidden">
+        <div className="card-accent-bar" aria-hidden="true" />
         <motion.div variants={staggerContainer} initial="hidden" animate="visible">
           <motion.div variants={fadeUpItem} className="flex flex-col space-y-2 text-center mb-8 items-center">
             {/* Brand identity */}
@@ -162,7 +163,7 @@ function LoginContent({ hasGoogleAuth }: { hasGoogleAuth: boolean }) {
             </motion.div>
 
             <motion.div variants={fadeUpItem}>
-              <Button type="submit" variant="accent" className="w-full mt-2 font-bold" isLoading={isLoading}>
+              <Button type="submit" variant="cta" className="w-full mt-2 font-bold" isLoading={isLoading}>
                 {isMY ? 'Sign In' : 'Masuk'}
               </Button>
             </motion.div>
@@ -176,7 +177,7 @@ function LoginContent({ hasGoogleAuth }: { hasGoogleAuth: boolean }) {
                   <div className="w-full border-t border-neutral-200/80"></div>
                 </div>
                 <div className="relative flex justify-center text-[10px] uppercase tracking-widest font-sans font-bold">
-                  <span className="bg-brand-cream px-3 text-neutral-600">
+                  <span className="bg-brand-card px-3 text-neutral-500">
                     {isMY ? 'Or sign in with' : 'Atau masuk dengan'}
                   </span>
                 </div>

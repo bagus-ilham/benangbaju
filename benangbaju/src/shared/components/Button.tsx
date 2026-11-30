@@ -2,7 +2,7 @@ import React from 'react'
 import { cn } from '@/lib/utils'
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'accent' | 'secondary' | 'outline' | 'ghost' | 'danger'
+  variant?: 'primary' | 'cta' | 'accent' | 'secondary' | 'outline' | 'ghost' | 'danger'
   size?: 'sm' | 'md' | 'lg'
   isLoading?: boolean
   loadingText?: string
@@ -36,6 +36,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             // Variants — Single Source of Truth tokens from globals.css
             'bg-brand-cream text-brand-plum hover:bg-brand-cream-hover hover:-translate-y-0.5 border border-brand-plum/20 shadow-sm hover:shadow-md':
               variant === 'primary',
+            'bg-brand-plum text-brand-cream hover:bg-[#3B3254] hover:-translate-y-0.5 border border-brand-plum shadow-[0_8px_20px_-6px_rgba(45,38,64,0.35)] hover:shadow-[0_12px_24px_-6px_rgba(45,38,64,0.45)] focus:ring-brand-plum/30':
+              variant === 'cta',
             'bg-brand-gold text-brand-plum hover:bg-brand-gold-hover hover:-translate-y-0.5 border border-brand-gold-stroke/80 shadow-sm hover:shadow-md':
               variant === 'secondary',
             'bg-brand-blue text-brand-plum hover:bg-brand-blue-hover hover:-translate-y-0.5 border border-brand-blue-stroke/80 shadow-sm hover:shadow-md':
@@ -61,7 +63,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
             <img
               src="/image/svg/logo/logo-jarum-benang.svg"
               alt=""
-              className="animate-[spin_3s_linear_infinite] -ml-1 mr-2 h-4 w-4 object-contain shrink-0"
+              className={cn(
+                'animate-[spin_3s_linear_infinite] -ml-1 mr-2 h-4 w-4 object-contain shrink-0',
+                (variant === 'cta' || variant === 'danger') && 'brightness-0 invert'
+              )}
               aria-hidden="true"
             />
             <span>{loadingText || 'Memuat...'}</span>

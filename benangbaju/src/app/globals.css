@@ -14,6 +14,7 @@
 
   /* Base Neutral Canvas & Ink */
   --color-brand-cream: #FAF8F5;
+  --color-brand-card: #FFFEFC;
   --color-brand-cream-hover: #F2EDE4;
   --color-brand-surface: #F3EFE8;
   --color-brand-plum: #2D2640;
@@ -314,6 +315,40 @@ button {
 .card-stitch-hover:hover {
   border-style: dashed;
   border-color: var(--color-brand-blue-stroke);
+}
+
+/* Elevated card surface utility */
+.surface-elevated {
+  background-color: var(--color-brand-card);
+  border: 1px solid color-mix(in srgb, var(--color-brand-plum) 10%, transparent);
+  box-shadow: 0 10px 32px -12px rgba(45, 38, 64, 0.08);
+}
+
+/* Boutique perforated voucher ticket side notches */
+.ticket-notch {
+  position: relative;
+}
+
+.ticket-notch::before,
+.ticket-notch::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background-color: var(--color-brand-card);
+  border: 1px solid color-mix(in srgb, var(--color-brand-plum) 18%, transparent);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.ticket-notch::before {
+  left: -6px;
+}
+
+.ticket-notch::after {
+  right: -6px;
 }
 
 /* Page content wrapper top hairline */

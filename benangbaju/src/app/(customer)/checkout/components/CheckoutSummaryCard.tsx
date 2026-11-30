@@ -4,7 +4,7 @@ import React from 'react'
 import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Button, HandDrawnIcon } from '@/shared/components'
-import { formatIDR, formatMYR } from '@/lib/utils'
+import { cn, formatIDR, formatMYR } from '@/lib/utils'
 import { QRIS_MAX_AMOUNT_IDR, DEFAULT_MYR_EXCHANGE_RATE } from '@/lib/constants'
 import type { CartItem } from '@/modules/cart/stores/cartStore'
 import { getProxiedImageUrl } from '@/lib/getImageUrl'
@@ -81,31 +81,35 @@ export function CheckoutSummaryCard({
   const itemSubtotalMyr = subtotalMyr
 
   return (
-    <div className="border border-brand-plum/10 p-6 bg-brand-cream rounded-2xl shadow-xs relative overflow-hidden">
+    <div className="border border-brand-plum/12 p-6 bg-brand-card rounded-2xl shadow-[0_10px_32px_-12px_rgba(45,38,64,0.1)] relative overflow-hidden">
       <div className="card-accent-bar" />
-      <h2 className="text-base font-serif font-medium tracking-tight text-brand-plum mb-6 flex items-center justify-between border-b border-brand-plum/10 pb-3">
+      <h2 className="text-base font-serif font-semibold tracking-tight text-brand-plum mb-5 flex items-center justify-between border-b border-brand-plum/10 pb-3 pt-0.5">
         <span className="flex items-center">
-          <HandDrawnIcon name="shopping-bag" className="h-4 w-4 mr-2" /> {isMalaysia ? 'Order Summary' : 'Ringkasan Pesanan'}
+          <HandDrawnIcon name="shopping-bag" className="h-4 w-4 mr-2" />{' '}
+          {isMalaysia ? 'Order Summary' : 'Ringkasan Pesanan'}
+        </span>
+        <span className="text-[11px] font-sans font-semibold text-neutral-400">
+          {displayItems.reduce((sum, i) => sum + i.quantity, 0)} pcs
         </span>
       </h2>
 
       {/* Items List */}
-      <div className="divide-y divide-brand-plum/10 max-h-60 overflow-y-auto pr-1 mb-6">
+      <div className="divide-y divide-brand-plum/8 max-h-60 overflow-y-auto pr-1 mb-5">
         {displayItems.map((item) => (
           <div key={item.variantId} className="py-3 flex space-x-3 text-xs">
             {item.imageUrl && (
-              <div className="relative w-10 h-14 border border-brand-plum/10 rounded-lg overflow-hidden bg-brand-surface/65 flex-shrink-0">
+              <div className="relative w-11 h-14 border border-brand-plum/10 rounded-xl overflow-hidden bg-brand-surface/65 flex-shrink-0">
                 <Image
                   src={getProxiedImageUrl(item.imageUrl)}
                   alt={item.productName || item.name}
                   className="object-cover"
                   fill
-                  sizes="40px"
+                  sizes="44px"
                 />
               </div>
             )}
             <div className="flex-1 min-w-0">
-              <p className="font-serif font-medium text-brand-plum truncate text-[13px] leading-snug">
+              <p className="font-sans font-semibold text-brand-plum truncate text-[13px] leading-snug">
                 {item.productName || item.name}
               </p>
               {item.variantName && (
@@ -151,29 +155,31 @@ export function CheckoutSummaryCard({
       </div>
 
       {/* Voucher Code Form */}
-      <div className="pb-6 border-b border-neutral-100 mb-6">
+      <div className="pb-5 border-b border-brand-plum/10 mb-5">
         <label className="block text-[10px] uppercase tracking-widest font-heading font-bold text-neutral-400 mb-2">
-          {isMalaysia ? 'Enter Promo Code' : 'Masukkan Kode Voucher'}
+          {isMalaysia ? 'Promo Voucher' : 'Voucher Promo'}
         </label>
         <AnimatePresence mode="wait">
           {appliedVoucher ? (
             <motion.div
               key="applied"
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-              className="flex items-center justify-between bg-brand-blue-soft/10 border border-brand-blue-stroke px-4 py-2.5 rounded-xl text-xs"
+              exit={{ scale: 0.96, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 220, damping: 20 }}
+              className="flex items-center justify-between bg-brand-gold/60 border border-dashed border-brand-gold-stroke px-4 py-3 rounded-xl text-xs ticket-notch"
             >
-              <div className="flex items-center space-x-2 text-brand-plum font-heading font-medium uppercase tracking-wider text-[10px]">
-                <HandDrawnIcon name="tag" className="h-3 w-3" />
-                <span>{appliedVoucher.code} {isMalaysia ? 'applied' : 'diterapkan'}</span>
+              <div className="flex items-center space-x-2 text-brand-plum font-heading font-bold uppercase tracking-wider text-[10px]">
+                <HandDrawnIcon name="tag" className="h-3.5 w-3.5" />
+                <span>
+                  {appliedVoucher.code} · {isMalaysia ? 'Applied' : 'Terpasang'}
+                </span>
               </div>
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 type="button"
                 onClick={onRemoveVoucher}
-                className="text-red-500 font-bold hover:text-red-700 transition ml-2"
+                className="text-red-600 font-bold hover:text-red-700 transition ml-2 cursor-pointer text-[11px]"
               >
                 {isMalaysia ? 'Remove' : 'Hapus'}
               </motion.button>
@@ -183,14 +189,14 @@ export function CheckoutSummaryCard({
               <div className="flex space-x-2">
                 <input
                   type="text"
-                  placeholder={isMalaysia ? 'Enter promo code' : 'Masukkan kode voucher'}
-                  className="flex-1 px-3 py-2 border border-neutral-200 focus:border-brand-plum outline-none text-xs uppercase rounded-xl transition-colors duration-200 focus-ring-premium"
+                  placeholder={isMalaysia ? 'Enter promo code' : 'Ketik kode voucher'}
+                  className="flex-1 px-3.5 py-2.5 bg-brand-cream/70 border border-brand-plum/15 focus:bg-white focus:border-brand-plum outline-none text-xs uppercase rounded-xl transition-colors duration-200 focus-ring-premium font-semibold"
                   value={voucherCodeInput}
                   onChange={(e) => onVoucherInputChange(e.target.value)}
                 />
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   className="py-2.5 px-4 text-xs font-bold uppercase tracking-wider"
                   onClick={onApplyVoucher}
                   isLoading={voucherLoading}
@@ -199,13 +205,14 @@ export function CheckoutSummaryCard({
                 </Button>
               </div>
 
-              {/* Available Vouchers suggestions */}
+              {/* Available Vouchers suggestions as Perforated Boutique Tickets */}
               {availableVouchers && availableVouchers.length > 0 && (
-                <div className="pt-1 space-y-1.5">
-                  <span className="text-[9px] uppercase tracking-widest font-heading font-medium text-neutral-400 block">
-                    {isMalaysia ? 'Available Promo Vouchers' : 'Pilih Voucher Tersedia'}
+                <div className="pt-1 space-y-2">
+                  <span className="text-[9px] uppercase tracking-widest font-heading font-bold text-neutral-400 flex items-center gap-1">
+                    <HandDrawnIcon name="tag" className="w-3 h-3" />
+                    <span>{isMalaysia ? 'Available Vouchers' : 'Kupon Tersedia (Klik untuk pakai)'}</span>
                   </span>
-                  <div className="flex space-x-2 overflow-x-auto pb-1 scrollbar-none">
+                  <div className="flex space-x-2.5 overflow-x-auto pb-1.5 px-1 scrollbar-none">
                     {availableVouchers.map((voucher) => {
                       const isVoucherMYR = voucher.currency === 'MYR'
                       const effMinSpend = isMalaysia
@@ -234,27 +241,29 @@ export function CheckoutSummaryCard({
                       const isSpendMet = isMalaysia
                         ? itemSubtotalMyr >= effMinSpend
                         : subtotal >= effMinSpend
+
                       return (
                         <button
                           key={voucher.id}
                           type="button"
                           disabled={!isSpendMet}
                           onClick={() => onApplyVoucherDirectly(voucher.code)}
-                          className={`flex-shrink-0 text-left p-2.5 border transition-all duration-200 w-36 rounded-xl relative overflow-hidden select-none ${
+                          className={cn(
+                            'flex-shrink-0 text-left px-3.5 py-2.5 border border-dashed transition-all duration-200 w-44 rounded-xl ticket-notch select-none',
                             isSpendMet
-                              ? 'border-brand-blue-stroke/40 bg-brand-blue-soft/5 hover:bg-brand-blue-soft/10 cursor-pointer'
-                              : 'border-neutral-200 bg-neutral-50/50 opacity-40 cursor-not-allowed'
-                          }`}
+                              ? 'border-brand-plum/30 bg-brand-gold/45 hover:bg-brand-gold/75 hover:-translate-y-0.5 cursor-pointer shadow-2xs'
+                              : 'border-neutral-200 bg-brand-cream/50 opacity-45 cursor-not-allowed'
+                          )}
                         >
-                          <div className="flex justify-between items-center mb-0.5">
+                          <div className="flex justify-between items-center pb-1 mb-1 border-b border-dashed border-brand-plum/15">
                             <span className="font-heading font-bold text-[10px] text-brand-plum uppercase tracking-wider">
                               {voucher.code}
                             </span>
+                            <span className="text-[8px] font-bold uppercase text-brand-blue-text">
+                              {isSpendMet ? (isMalaysia ? 'Use' : 'Pakai') : ''}
+                            </span>
                           </div>
-                          <div className="text-[9px] text-neutral-500 font-sans line-clamp-1 mb-1">
-                            {voucher.name}
-                          </div>
-                          <div className="text-[9px] font-heading font-bold text-neutral-700">
+                          <div className="text-[10px] font-heading font-bold text-brand-plum">
                             {voucher.discount_type === 'percentage'
                               ? `${voucher.value}% OFF${
                                   effMaxDisc
@@ -267,10 +276,10 @@ export function CheckoutSummaryCard({
                                 ? `${formatMYR(effVal)} OFF`
                                 : `${formatIDR(effVal)} OFF`}
                           </div>
-                          <div className="text-[8px] text-neutral-400 font-sans">
+                          <div className="text-[9px] text-neutral-500 font-sans mt-0.5 truncate">
                             {isMalaysia
-                              ? `Min. Spend: ${formatMYR(effMinSpend)}`
-                              : `Min. Belanja: ${formatIDR(effMinSpend)}`}
+                              ? `Min. ${formatMYR(effMinSpend)}`
+                              : `Min. ${formatIDR(effMinSpend)}`}
                           </div>
                         </button>
                       )
@@ -284,7 +293,7 @@ export function CheckoutSummaryCard({
       </div>
 
       {/* Cost Calculation Details */}
-      <div className="space-y-3 text-xs text-neutral-500 border-b border-neutral-100 pb-5 mb-5 font-sans">
+      <div className="space-y-3 text-xs text-neutral-500 border-b border-brand-plum/10 pb-5 mb-5 font-sans">
         <div className="flex justify-between items-baseline">
           <span>{isMalaysia ? 'Item Subtotal' : 'Subtotal Produk'}</span>
           <div className="text-right">
@@ -323,7 +332,7 @@ export function CheckoutSummaryCard({
         {appliedVoucher && (
           <div className="flex justify-between items-baseline font-semibold">
             <span>{isMalaysia ? 'Voucher Discount' : 'Diskon Voucher'}</span>
-            <div className="text-right text-red-600">
+            <div className="text-right text-brand-sale">
               <span>
                 - {isMalaysia ? formatMYR(discountAmountMyr) : formatIDR(discountAmount)}
               </span>
@@ -335,15 +344,15 @@ export function CheckoutSummaryCard({
       {/* Grand Total */}
       <div className="mb-6">
         <div className="flex justify-between items-center text-brand-plum font-heading">
-          <span className="text-xs uppercase tracking-widest font-medium">
+          <span className="text-xs uppercase tracking-widest font-bold">
             {isMalaysia ? 'Grand Total' : 'Total Pembayaran'}
           </span>
-          <span className="text-lg font-bold">
+          <span className="text-xl font-bold">
             {isMalaysia ? formatMYR(totalMyr) : formatIDR(totalAmount)}
           </span>
         </div>
         {isMalaysia && (
-          <div className="text-right mt-1.5 pt-1.5 border-t border-neutral-200/50">
+          <div className="text-right mt-1.5 pt-1.5 border-t border-brand-plum/10">
             <span className="text-xs font-semibold text-neutral-500 font-sans">
               ≈ {formatIDR(totalAmount)}
             </span>
@@ -356,7 +365,7 @@ export function CheckoutSummaryCard({
 
       {/* QRIS Limit Exceeded Warning */}
       {isQrisLimitExceeded && (
-        <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-sans leading-relaxed">
+        <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-sans leading-relaxed">
           <p className="font-bold flex items-center gap-1.5">
             <HandDrawnIcon name="alert-triangle" className="h-3.5 w-3.5 text-red-600 shrink-0" />
             <span>Transaksi Melebihi Batas QRIS</span>
@@ -369,35 +378,48 @@ export function CheckoutSummaryCard({
 
       {/* Neutral De Minimis Customs notice (B2-5) */}
       {isMalaysia && itemSubtotalMyr >= 450 && (
-        <div className="mb-6 p-3.5 bg-neutral-100/80 border border-neutral-200/80 rounded-xl text-neutral-600 text-xs font-sans leading-relaxed">
-          <p className="font-bold flex items-center gap-1.5 text-neutral-800 text-[11px] uppercase tracking-wide">
-            <HandDrawnIcon name="alert-triangle" className="h-3.5 w-3.5 text-neutral-600 shrink-0" />
-            <span>Customs & Import Notice</span>
+        <div className="mb-5 p-3.5 bg-brand-gold/45 border border-brand-gold-stroke/65 rounded-xl text-brand-plum text-xs font-sans leading-relaxed">
+          <p className="font-bold flex items-center gap-1.5 text-[11px] uppercase tracking-wide">
+            <HandDrawnIcon name="alert-triangle" className="h-3.5 w-3.5 shrink-0" />
+            <span>Customs &amp; Import Notice</span>
           </p>
-          <p className="text-[11px] mt-1 text-neutral-600">
+          <p className="text-[11px] mt-1 text-brand-plum/85">
             Orders shipped to Malaysia with item subtotal exceeding <strong>RM 500</strong> may be subject to Malaysian customs import duty and sales tax upon arrival.
           </p>
         </div>
       )}
 
-      {/* Payment trigger button */}
+      {/* Primary Payment CTA */}
       <Button
         type="button"
-        variant="accent"
+        variant="cta"
         onClick={onPaymentSubmit}
         isLoading={isCheckoutProcessing}
-        loadingText={isPaymentTokenLoading ? (isMalaysia ? 'Connecting to payment gateway...' : 'Menghubungi DOKU...') : (isMalaysia ? 'Processing order...' : 'Memproses Pesanan...')}
+        loadingText={
+          isPaymentTokenLoading
+            ? isMalaysia
+              ? 'Connecting to payment gateway...'
+              : 'Menghubungi DOKU...'
+            : isMalaysia
+              ? 'Processing order...'
+              : 'Memproses Pesanan...'
+        }
         className="w-full py-4 text-xs uppercase tracking-widest font-bold"
         disabled={!canSubmit || isQrisLimitExceeded}
       >
-        {isMalaysia ? 'Pay Now' : 'Bayar Sekarang'}
+        <span className="flex items-center justify-center gap-2">
+          <HandDrawnIcon name="lock" className="h-3.5 w-3.5 brightness-0 invert" />
+          <span>{isMalaysia ? 'Pay Now' : 'Bayar Sekarang'}</span>
+        </span>
       </Button>
 
       {/* Mini Trust Badges */}
-      <div className="flex items-center justify-center space-x-6 mt-6">
+      <div className="flex items-center justify-center space-x-6 mt-5">
         <div className="flex items-center space-x-1.5 text-neutral-400">
           <HandDrawnIcon name="lock" className="h-3 w-3" />
-          <span className="text-[9px] font-sans">{isMalaysia ? 'Secure Payment' : 'Pembayaran Aman'}</span>
+          <span className="text-[9px] font-sans">
+            {isMalaysia ? 'Secure Payment' : 'Pembayaran Aman'}
+          </span>
         </div>
         <div className="flex items-center space-x-1.5 text-neutral-400">
           <HandDrawnIcon name="clothes" className="h-3 w-3" />

@@ -42,7 +42,9 @@ export default function WishlistPage(): React.JSX.Element {
   const handleMoveAllToCart = async () => {
     if (products.length === 0) return
     try {
-      toast.loading(isMY ? 'Moving items to bag...' : 'Memindahkan produk ke keranjang...', { id: 'move-all' })
+      toast.loading(isMY ? 'Moving items to bag...' : 'Memindahkan produk ke keranjang...', {
+        id: 'move-all',
+      })
       let addedCount = 0
       for (const product of products) {
         const availableVariant = isMY
@@ -72,8 +74,12 @@ export default function WishlistPage(): React.JSX.Element {
                 : null,
               imageUrl: primaryImage,
               slug: product.slug,
-              priceMyr: availableVariant.price_myr != null ? Number(availableVariant.price_myr) : null,
-              comparePriceMyr: availableVariant.compare_price_myr != null ? Number(availableVariant.compare_price_myr) : null,
+              priceMyr:
+                availableVariant.price_myr != null ? Number(availableVariant.price_myr) : null,
+              comparePriceMyr:
+                availableVariant.compare_price_myr != null
+                  ? Number(availableVariant.compare_price_myr)
+                  : null,
               stock: availableVariant.stock,
               stockMy: availableVariant.stock_my ?? 0,
             },
@@ -91,7 +97,12 @@ export default function WishlistPage(): React.JSX.Element {
         )
         return
       }
-      toast.success(isMY ? `${addedCount} items moved to bag!` : `${addedCount} produk dipindahkan ke keranjang!`, { id: 'move-all' })
+      toast.success(
+        isMY
+          ? `${addedCount} items moved to bag!`
+          : `${addedCount} produk dipindahkan ke keranjang!`,
+        { id: 'move-all' }
+      )
       setCartDrawerOpen(true)
     } catch {
       toast.error(isMY ? 'Failed to move items.' : 'Gagal memindahkan produk.', { id: 'move-all' })
@@ -104,12 +115,20 @@ export default function WishlistPage(): React.JSX.Element {
         <PageHero
           eyebrow={isMY ? 'Saved Collection' : 'Koleksi Disukai'}
           title={isMY ? 'Wishlist' : 'Daftar Keinginan'}
-          subtitle={isMY ? 'Save your favorite pieces and shop anytime.' : 'Simpan produk favorit Anda dan belanja kapan saja.'}
+          subtitle={
+            isMY
+              ? 'Save your favorite pieces and shop anytime.'
+              : 'Simpan produk favorit Anda dan belanja kapan saja.'
+          }
         />
         <PageContainer className="pt-10 pb-20 md:pb-24 page-content">
           <EmptyState
             title={isMY ? 'Failed to Load Wishlist' : 'Gagal Memuat Wishlist'}
-            description={isMY ? 'An error occurred while loading your wishlist. Please try again.' : 'Terjadi kesalahan saat memuat daftar keinginan Anda. Silakan coba kembali.'}
+            description={
+              isMY
+                ? 'An error occurred while loading your wishlist. Please try again.'
+                : 'Terjadi kesalahan saat memuat daftar keinginan Anda. Silakan coba kembali.'
+            }
             action={{
               label: isMY ? 'Try Again' : 'Coba Lagi',
               onClick: () => window.location.reload(),
@@ -125,7 +144,11 @@ export default function WishlistPage(): React.JSX.Element {
       <PageHero
         eyebrow={isMY ? 'Saved Collection' : 'Koleksi Disukai'}
         title={isMY ? 'Wishlist' : 'Daftar Keinginan'}
-        subtitle={isMY ? 'Save your favorite pieces and shop anytime.' : 'Simpan produk favorit Anda dan belanja kapan saja.'}
+        subtitle={
+          isMY
+            ? 'Save your favorite pieces and shop anytime.'
+            : 'Simpan produk favorit Anda dan belanja kapan saja.'
+        }
       />
       <PageContainer className="py-10 page-content">
         {isLoading ? (
@@ -133,15 +156,23 @@ export default function WishlistPage(): React.JSX.Element {
         ) : !hasItems ? (
           <EmptyState
             title={isMY ? 'Your Wishlist is Empty' : 'Daftar Keinginan Kosong'}
-            description={isMY ? 'You have not added any pieces to your wishlist yet.' : 'Anda belum menambahkan produk apapun ke dalam daftar keinginan Anda.'}
-            action={{ label: isMY ? 'Explore Collection' : 'Cari Produk Pilihan', href: '/produk' }}
+            description={
+              isMY
+                ? 'You have not added any pieces to your wishlist yet.'
+                : 'Anda belum menambahkan produk apapun ke dalam daftar keinginan Anda.'
+            }
+            action={{
+              label: isMY ? 'Explore Collection' : 'Cari Produk Pilihan',
+              href: '/produk',
+            }}
           />
         ) : (
           <div className="space-y-6">
             {/* Toolbar Action Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-brand-blue-soft/45 border border-brand-blue-stroke/60 rounded-2xl shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:px-5 bg-brand-card border border-brand-plum/12 rounded-2xl shadow-2xs relative overflow-hidden">
+              <div className="card-accent-bar" aria-hidden="true" />
               <div className="flex items-center space-x-2">
-                <HandDrawnIcon name="heart" className="w-4 h-4" />
+                <HandDrawnIcon name="heart-filled" className="w-4 h-4" />
                 <span className="text-xs font-sans font-bold uppercase tracking-wider text-brand-plum">
                   {products.length} {isMY ? 'Saved Items' : 'Produk Tersimpan'}
                 </span>
@@ -151,17 +182,22 @@ export default function WishlistPage(): React.JSX.Element {
                   onClick={clearWishlist}
                   variant="ghost"
                   size="sm"
-                  className="text-[10px] uppercase font-bold text-neutral-600 hover:text-red-600"
+                  className="text-[10px] uppercase font-bold text-neutral-500 hover:text-red-600"
                 >
-                  <HandDrawnIcon name="trash" className="w-3.5 h-3.5 mr-1" /> {isMY ? 'Clear All' : 'Kosongkan'}
+                  <HandDrawnIcon name="trash" className="w-3.5 h-3.5 mr-1" />{' '}
+                  {isMY ? 'Clear All' : 'Kosongkan'}
                 </Button>
                 <Button
                   onClick={handleMoveAllToCart}
-                  variant="accent"
+                  variant="cta"
                   size="sm"
                   className="text-[10px] uppercase font-bold flex items-center"
                 >
-                  <HandDrawnIcon name="shopping-bag" className="w-3.5 h-3.5 mr-1.5" /> {isMY ? 'Move All to Bag' : 'Pindahkan Semua ke Keranjang'}
+                  <HandDrawnIcon
+                    name="shopping-bag"
+                    className="w-3.5 h-3.5 mr-1.5 brightness-0 invert"
+                  />{' '}
+                  {isMY ? 'Move All to Bag' : 'Pindahkan Semua ke Keranjang'}
                 </Button>
               </div>
             </div>
@@ -172,7 +208,7 @@ export default function WishlistPage(): React.JSX.Element {
                   key={product.id}
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: index * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.4, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
                 >
                   <ProductCard product={product} />
                 </motion.div>

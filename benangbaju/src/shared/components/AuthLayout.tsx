@@ -1,6 +1,6 @@
 'use client'
 
-import { SmartLink as Link, SmartImage as Image } from '@/shared/components'
+import { SmartLink as Link, SmartImage as Image, ScallopEdge } from '@/shared/components'
 import React from 'react'
 import { usePathname } from 'next/navigation'
 import { CurrentYear } from '@/shared/components/CurrentYear'
@@ -45,7 +45,36 @@ export function AuthLayout({ children, bgImage }: AuthLayoutProps): React.JSX.El
   const currentBg = bgImage || routeInfo.image
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row bg-brand-cream">
+      {/* Mobile Boutique Canopy Header (visible below lg) */}
+      <div className="lg:hidden relative w-full bg-brand-blue-soft pt-6 pb-4 text-center z-20">
+        <div className="px-4 flex flex-col items-center space-y-1.5">
+          <Link href="/" className="inline-block hover:opacity-80 transition-opacity">
+            <div className="relative h-8 w-36">
+              <Image
+                src="/image/svg/logo/logo-benangbaju.svg"
+                alt="Benangbaju"
+                fill
+                className="object-contain"
+                priority
+              />
+            </div>
+          </Link>
+          <span className="text-[11px] font-accent font-bold text-brand-blue-text">
+            {routeInfo.subtitle}
+          </span>
+        </div>
+        <ScallopEdge
+          direction="down"
+          fill="var(--color-brand-blue-soft)"
+          stroke="var(--color-brand-blue-stroke)"
+          strokeOpacity={0.7}
+          tileWidth={56}
+          height={20}
+          className="absolute left-0 right-0 top-full -mt-px pointer-events-none"
+        />
+      </div>
+
       {/* Brand panel — visible on desktop */}
       <div className="hidden lg:flex lg:w-[45%] xl:w-1/2 lg:h-full relative overflow-hidden flex-shrink-0 bg-brand-plum">
         {/* Background Image */}
@@ -57,13 +86,15 @@ export function AuthLayout({ children, bgImage }: AuthLayoutProps): React.JSX.El
             priority
             className="object-cover object-center"
           />
-          {/* Gradient Overlay for Text Legibility & Brand Touch */}
-          <div className="absolute inset-0 bg-gradient-to-t from-brand-plum/90 via-brand-plum/40 to-brand-plum/30" />
-          <div className="absolute inset-0 bg-black/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-brand-plum/90 via-brand-plum/45 to-brand-plum/30" />
+          <div className="absolute inset-0 bg-black/15" />
         </div>
 
         {/* Decorative thread wave accent */}
-        <div className="absolute -bottom-10 -left-20 w-[140%] h-64 opacity-20 pointer-events-none select-none z-10" aria-hidden="true">
+        <div
+          className="absolute -bottom-10 -left-20 w-[140%] h-64 opacity-20 pointer-events-none select-none z-10"
+          aria-hidden="true"
+        >
           <Image
             src="/image/svg/decorative/accent-thread-wave.svg"
             alt=""
@@ -112,7 +143,7 @@ export function AuthLayout({ children, bgImage }: AuthLayoutProps): React.JSX.El
       </div>
 
       {/* Form panel */}
-      <main className="relative flex-1 flex flex-col items-center lg:overflow-y-auto lg:h-full bg-brand-cream py-12 px-4 sm:px-6 lg:px-8 section-texture overflow-x-hidden">
+      <main className="relative flex-1 flex flex-col items-center lg:overflow-y-auto lg:h-full bg-brand-cream pt-10 pb-12 lg:py-12 px-4 sm:px-6 lg:px-8 section-texture overflow-x-hidden">
         <div
           className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-brand-blue-soft/65 blur-3xl pointer-events-none"
           aria-hidden="true"
@@ -122,17 +153,6 @@ export function AuthLayout({ children, bgImage }: AuthLayoutProps): React.JSX.El
           aria-hidden="true"
         />
         <div className="relative z-10 w-full max-w-md my-auto flex flex-col items-center">
-          <Link href="/" className="mb-8 lg:hidden inline-block hover:opacity-80 transition-opacity">
-            <div className="relative h-9 w-40">
-              <Image
-                src="/image/svg/logo/logo-benangbaju.svg"
-                alt="Benangbaju"
-                fill
-                className="object-contain"
-                priority
-              />
-            </div>
-          </Link>
           {children}
         </div>
       </main>

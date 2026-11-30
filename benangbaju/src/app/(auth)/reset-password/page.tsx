@@ -91,7 +91,8 @@ export default function ResetPasswordPage(): React.JSX.Element {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card bordered={true} className="w-full max-w-md shadow-lg p-8 md:p-10 border-neutral-200">
+      <Card variant="elevated" bordered={true} className="w-full max-w-md p-8 md:p-10 relative overflow-hidden">
+        <div className="card-accent-bar" aria-hidden="true" />
         <div className="flex flex-col space-y-2 text-center mb-8 items-center">
           <div className="relative h-6 w-28 mb-1">
             <Image
@@ -129,7 +130,7 @@ export default function ResetPasswordPage(): React.JSX.Element {
             required
           />
 
-          <Button type="submit" variant="primary" className="w-full mt-4" isLoading={isLoading}>
+          <Button type="submit" variant="cta" className="w-full mt-4" isLoading={isLoading}>
             {isMY ? 'Update Password' : 'Perbarui Kata Sandi'}
           </Button>
         </form>

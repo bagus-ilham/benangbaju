@@ -1,12 +1,22 @@
 'use client'
 
-import React from 'react'
-import { SmartLink as Link, PageHero, PageContainer, HandDrawnIcon, type HandDrawnIconName } from '@/shared/components'
+import React, { useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  SmartLink as Link,
+  PageHero,
+  PageContainer,
+  Button,
+  HandDrawnIcon,
+  type HandDrawnIconName,
+} from '@/shared/components'
 import { useMarket } from '@/shared/stores/marketStore'
+import { cn } from '@/lib/utils'
 
 export function CaraBelanjaClient(): React.JSX.Element {
   const market = useMarket()
   const isMY = market === 'MY'
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0)
 
   const steps: Array<{
     handDrawnName: HandDrawnIconName
@@ -16,55 +26,85 @@ export function CaraBelanjaClient(): React.JSX.Element {
     ? [
         {
           handDrawnName: 'shopping-bag',
-          title: '1. Browse & Add to Bag',
-          desc: 'Explore our apparel catalog, choose your color variant, size (check our Inch size guide), and quantity. Click "Add to Bag" to save.',
+          title: 'Browse & Add to Bag',
+          desc: 'Explore our apparel catalog, choose your color variant, size (check our Inch size guide), and quantity. Click "+ Add to Bag" to save.',
         },
         {
           handDrawnName: 'tag',
-          title: '2. Review Bag & Apply Voucher',
-          desc: 'Click the shopping bag icon on the top right to view your order summary. Enter promo voucher codes if available for special discounts.',
+          title: 'Review Bag & Apply Voucher',
+          desc: 'Click the shopping bag icon on the top right to view your order summary. Select or enter promo voucher codes at checkout for special discounts.',
         },
         {
           handDrawnName: 'truck',
-          title: '3. Enter Shipping Address & Select Courier',
+          title: 'Enter Shipping Address & Select Courier',
           desc: 'Click "Checkout" and enter your Malaysia address (West & East Malaysia, Postcode 01000–98999). International shipping rates will be calculated by package weight.',
         },
         {
           handDrawnName: 'kancing',
-          title: '4. Pay Instantly via DuitNow / TNG QR',
-          desc: 'Review your total order cost, then proceed to payment. Pay effortlessly in Ringgit using QRIS Cross-Border via DuitNow, Touch \'n Go, or Maybank MAE.',
+          title: 'Pay Instantly via DuitNow / TNG QR',
+          desc: "Review your total order cost, then proceed to payment. Pay effortlessly in Ringgit using QRIS Cross-Border via DuitNow, Touch 'n Go, or Maybank MAE.",
         },
         {
           handDrawnName: 'clipboard-list',
-          title: '5. Track Live Delivery & Receive Package',
+          title: 'Track Live Delivery & Receive Package',
           desc: 'Once payment is confirmed, your order is dispatched from our Bandung atelier. Track your international airwaybill anytime in "My Account" → "My Orders".',
         },
       ]
     : [
         {
           handDrawnName: 'shopping-bag',
-          title: '1. Pilih Produk & Tambahkan ke Keranjang',
-          desc: 'Telusuri katalog produk kami, pilih varian warna, ukuran, dan kuantitas yang diinginkan. Tekan tombol "Tambah ke Keranjang" untuk menyimpannya.',
+          title: 'Pilih Produk & Tambahkan ke Keranjang',
+          desc: 'Telusuri katalog produk kami, pilih varian warna, ukuran, dan kuantitas yang diinginkan. Tekan tombol "+ Keranjang" atau "Beli Sekarang".',
         },
         {
           handDrawnName: 'tag',
-          title: '2. Periksa Keranjang & Gunakan Voucher',
-          desc: 'Klik ikon keranjang di kanan atas untuk melihat ringkasan pesanan Anda. Masukkan kode voucher belanja di kolom yang tersedia untuk mendapatkan potongan harga eksklusif.',
+          title: 'Periksa Keranjang & Gunakan Kupon Voucher',
+          desc: 'Buka keranjang belanja di kanan atas untuk melihat ringkasan pesanan. Anda juga dapat langsung mengklik tiket voucher yang tersedia di halaman checkout.',
         },
         {
           handDrawnName: 'truck',
-          title: '3. Isi Alamat & Pilih Kurir Pengiriman',
-          desc: 'Klik "Checkout" untuk masuk ke halaman pengiriman. Tentukan alamat pengiriman lengkap Anda dan pilih jasa ekspedisi/kurir yang diinginkan beserta pilihan tarifnya.',
+          title: 'Isi Alamat & Pilih Kurir Pengiriman',
+          desc: 'Gunakan pencarian otomatis kecamatan untuk mengisi alamat lengkap Anda dengan cepat, lalu pilih layanan ekspedisi beserta estimasi tibanya.',
         },
         {
           handDrawnName: 'kancing',
-          title: '4. Lakukan Pembayaran Instan (DOKU Checkout)',
-          desc: 'Tinjau total biaya, lalu klik tombol pembayaran. Layanan DOKU Checkout akan muncul secara otomatis. Anda bisa membayar dengan Virtual Account Bank, QRIS (termasuk DuitNow / Touch \'n Go Cross-Border untuk Malaysia), e-Wallet, atau Minimarket.',
+          title: 'Lakukan Pembayaran Instan (DOKU Checkout)',
+          desc: 'Pilih metode pembayaran otomatis: QRIS, Virtual Account Bank (BCA, Mandiri, BNI, BRI, dll.), e-Wallet, atau Minimarket. Pembayaran terverifikasi otomatis tanpa perlu kirim bukti transfer.',
         },
         {
           handDrawnName: 'clipboard-list',
-          title: '5. Pantau Status & Lacak Nomor Resi',
-          desc: 'Setelah pembayaran diverifikasi secara otomatis, pesanan Anda akan segera diproses. Pantau status pesanan dan nomor resi kurir di halaman "Akun Saya" → "Pesanan Saya".',
+          title: 'Pantau Status & Lacak Nomor Resi',
+          desc: 'Setelah pembayaran terkonfirmasi, pesanan segera dikemas dan dikirim dari Bandung. Pantau status & nomor resi kapan saja di menu "Pesanan Saya".',
+        },
+      ]
+
+  const faqs = isMY
+    ? [
+        {
+          q: 'Do I need to manually upload payment proof?',
+          a: 'No. All payments via DuitNow / Cross-Border QRIS are verified automatically within seconds.',
+        },
+        {
+          q: 'How do I choose the right size?',
+          a: 'Every product detail page includes a "Size Guide" button with measurements in both Centimeters (CM) and Inches (INCH).',
+        },
+        {
+          q: 'Can I ship to Sabah or Sarawak?',
+          a: 'Yes! We ship directly from Bandung to both Peninsular (West) and East Malaysia (Postcodes 01000–98999).',
+        },
+      ]
+    : [
+        {
+          q: 'Apakah saya perlu konfirmasi bukti transfer manual?',
+          a: 'Tidak perlu. Seluruh metode pembayaran (QRIS, Virtual Account, E-Wallet, Minimarket) terverifikasi secara otomatis oleh sistem dalam hitungan detik.',
+        },
+        {
+          q: 'Bagaimana cara memastikan ukuran pakaian pas?',
+          a: 'Klik tombol "Panduan Ukuran" di setiap halaman detail produk untuk melihat tabel dimensi lengkap dalam satuan CM maupun INCH.',
+        },
+        {
+          q: 'Kapan pesanan saya dikirim setelah pembayaran berhasil?',
+          a: 'Pesanan yang pembayarannya terverifikasi sebelum pukul 15:00 WIB dikirim pada hari kerja yang sama dari gudang Bandung kami.',
         },
       ]
 
@@ -80,28 +120,22 @@ export function CaraBelanjaClient(): React.JSX.Element {
         }
       />
 
-      <PageContainer size="md" className="pt-12 pb-20 md:pt-16 md:pb-24 page-content">
-        <div className="space-y-5">
-          {steps.map((step, index) => {
-            const badgeTints = [
-              'bg-brand-gold/65 border-brand-gold-stroke/50',
-              'bg-brand-blue-soft border-brand-blue-stroke/60',
-              'bg-brand-blue-soft border-brand-blue-stroke/60',
-            ]
-            const badgeTint = badgeTints[index % badgeTints.length]
+      <PageContainer size="md" className="pt-12 pb-20 md:pt-16 md:pb-24 page-content space-y-14">
+        {/* Vertical Stitch Timeline Steps */}
+        <div className="relative pl-6 sm:pl-8 border-l-2 border-dashed border-brand-blue-stroke space-y-6">
+          {steps.map((step, index) => (
+            <div key={index} className="relative">
+              {/* Step Number Node */}
+              <div className="absolute -left-[37px] sm:-left-[45px] top-6 w-6 h-6 rounded-full bg-brand-plum text-brand-cream text-[11px] font-sans font-bold flex items-center justify-center ring-4 ring-brand-cream">
+                {index + 1}
+              </div>
 
-            return (
-              <div
-                key={index}
-                className="bg-brand-cream border border-brand-plum/10 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row gap-6 items-start shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"
-              >
-                <div
-                  className={`w-12 h-12 rounded-2xl border text-brand-plum flex items-center justify-center shrink-0 ${badgeTint}`}
-                >
-                  <HandDrawnIcon name={step.handDrawnName} className="h-6 w-6" />
+              <div className="bg-brand-card border border-brand-plum/12 rounded-2xl p-5 sm:p-7 flex flex-col sm:flex-row gap-5 items-start shadow-[0_6px_24px_-12px_rgba(45,38,64,0.08)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+                <div className="w-11 h-11 rounded-2xl bg-brand-gold/65 border border-brand-gold-stroke/60 text-brand-plum flex items-center justify-center shrink-0">
+                  <HandDrawnIcon name={step.handDrawnName} className="h-5 w-5" />
                 </div>
-                <div className="space-y-2 flex-1">
-                  <h2 className="font-serif font-medium text-lg sm:text-xl tracking-tight text-brand-plum">
+                <div className="space-y-1.5 flex-1">
+                  <h2 className="font-serif font-semibold text-base sm:text-lg tracking-tight text-brand-plum">
                     {step.title}
                   </h2>
                   <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed font-sans">
@@ -109,22 +143,75 @@ export function CaraBelanjaClient(): React.JSX.Element {
                   </p>
                 </div>
               </div>
-            )
-          })}
+            </div>
+          ))}
+        </div>
+
+        {/* FAQ Accordion */}
+        <div className="space-y-4 pt-2">
+          <div className="space-y-1">
+            <span className="inline-block text-sm font-accent font-bold text-brand-blue-text">
+              FAQ
+            </span>
+            <h2 className="text-xl font-serif font-semibold tracking-tight text-brand-plum">
+              {isMY ? 'Frequently Asked Questions' : 'Pertanyaan yang Sering Diajukan'}
+            </h2>
+          </div>
+
+          <div className="space-y-2.5">
+            {faqs.map((faq, idx) => {
+              const isOpen = openFaqIdx === idx
+              return (
+                <div
+                  key={idx}
+                  className="bg-brand-card border border-brand-plum/12 rounded-2xl overflow-hidden shadow-2xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                    className="w-full flex items-center justify-between px-5 py-4 text-left text-xs sm:text-sm font-sans font-semibold text-brand-plum hover:bg-brand-gold/25 transition-colors cursor-pointer gap-3"
+                    aria-expanded={isOpen}
+                  >
+                    <span>{faq.q}</span>
+                    <HandDrawnIcon
+                      name="chevron-down"
+                      className={cn(
+                        'w-4 h-4 shrink-0 text-brand-plum/60 transition-transform duration-200',
+                        isOpen && 'rotate-180 text-brand-plum'
+                      )}
+                    />
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                      >
+                        <p className="px-5 pb-4 text-xs text-neutral-600 leading-relaxed border-t border-brand-plum/8 pt-3">
+                          {faq.a}
+                        </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )
+            })}
+          </div>
         </div>
 
         {/* Action Button */}
-        <div className="mt-12 text-center">
-          <Link
-            href="/produk"
-            className="inline-flex items-center justify-center py-3.5 px-8 bg-brand-plum hover:bg-brand-plum/90 hover:-translate-y-0.5 text-brand-gold rounded-xl text-xs font-bold uppercase tracking-widest transition-all shadow-sm gap-2"
-          >
-            <span>{isMY ? 'Start Shopping Now' : 'Mulai Belanja Sekarang'}</span>
-            <HandDrawnIcon name="arrow-right" className="h-4 w-4" />
+        <div className="text-center pt-2">
+          <Link href="/produk">
+            <Button variant="cta" size="lg" className="inline-flex items-center gap-2 font-bold">
+              <span>{isMY ? 'Start Shopping Now' : 'Mulai Belanja Sekarang'}</span>
+              <HandDrawnIcon name="arrow-right" className="h-4 w-4 brightness-0 invert" />
+            </Button>
           </Link>
         </div>
       </PageContainer>
     </div>
   )
 }
-

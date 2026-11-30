@@ -73,7 +73,7 @@ export function Modal({
               transition: { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
             }}
             className={cn(
-              'relative w-full bg-brand-cream border border-brand-plum/10 shadow-[0_20px_60px_-15px_rgba(45,38,64,0.2)] rounded-3xl flex flex-col max-h-[90vh] z-10 overflow-hidden outline-none',
+              'relative w-full bg-brand-card border border-brand-plum/10 shadow-[0_24px_64px_-15px_rgba(45,38,64,0.24)] rounded-3xl flex flex-col max-h-[90vh] z-10 overflow-hidden outline-none',
               {
                 'max-w-sm': size === 'sm',
                 'max-w-md': size === 'md',

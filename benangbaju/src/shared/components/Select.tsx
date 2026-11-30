@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useRef, useEffect, useId, useCallback } from 'react'
+import React, { useState, useRef, useEffect, useId, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,8 @@ export interface SelectProps extends Omit<
   error?: string
   helperText?: string
   placeholder?: string
+  searchable?: boolean
+  searchPlaceholder?: string
 }
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
@@ -34,6 +36,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       error,
       helperText,
       placeholder = 'Pilih salah satu...',
+      searchable,
+      searchPlaceholder = 'Cari opsi...',
       id: idProp,
       disabled,
       ...props
@@ -41,10 +45,14 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     ref
   ) => {
     const [isOpen, setIsOpen] = useState(false)
+    const [openUpward, setOpenUpward] = useState(false)
+    const [searchTerm, setSearchTerm] = useState('')
     const [focusedIndex, setFocusedIndex] = useState<number>(-1)
+
     const containerRef = useRef<HTMLDivElement>(null)
     const buttonRef = useRef<HTMLButtonElement>(null)
     const listboxRef = useRef<HTMLDivElement>(null)
+    const searchInputRef = useRef<HTMLInputElement>(null)
 
     const generatedId = useId()
     const selectId = idProp ?? generatedId
@@ -52,17 +60,47 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     const helperId = `${selectId}-helper`
     const listboxId = `${selectId}-listbox`
 
+    const isSearchable = searchable ?? options.length > 8
+
     const describedBy =
       [error ? errorId : null, helperText && !error ? helperId : null].filter(Boolean).join(' ') ||
       undefined
 
     const selectedOption = options.find((opt) => opt.value === value)
-    const selectedIndex = options.findIndex((opt) => opt.value === value)
+
+    const filteredOptions = useMemo(() => {
+      if (!isSearchable || !searchTerm.trim()) return options
+      const lower = searchTerm.trim().toLowerCase()
+      return options.filter((opt) => opt.label.toLowerCase().includes(lower))
+    }, [options, isSearchable, searchTerm])
+
+    const selectedFilteredIndex = filteredOptions.findIndex((opt) => opt.value === value)
+
+    const closeDropdown = useCallback(() => {
+      setIsOpen(false)
+      setSearchTerm('')
+    }, [])
+
+    const toggleOpen = useCallback(() => {
+      if (disabled) return
+      setIsOpen((prev) => {
+        const next = !prev
+        if (next && buttonRef.current && typeof window !== 'undefined') {
+          const rect = buttonRef.current.getBoundingClientRect()
+          const spaceBelow = window.innerHeight - rect.bottom
+          const spaceAbove = rect.top
+          setOpenUpward(spaceBelow < 240 && spaceAbove > spaceBelow)
+        } else if (!next) {
+          setSearchTerm('')
+        }
+        return next
+      })
+    }, [disabled])
 
     useEffect(() => {
       const handleOutsideClick = (e: MouseEvent) => {
         if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-          setIsOpen(false)
+          closeDropdown()
         }
       }
 
@@ -73,14 +111,18 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       return () => {
         document.removeEventListener('mousedown', handleOutsideClick)
       }
-    }, [isOpen])
+    }, [isOpen, closeDropdown])
 
-    // Reset focused index when opened
+    // Reset focused index & focus search input if searchable when opened
     useEffect(() => {
       if (isOpen) {
-        setFocusedIndex(selectedIndex >= 0 ? selectedIndex : 0)
+        setFocusedIndex(selectedFilteredIndex >= 0 ? selectedFilteredIndex : 0)
+        if (isSearchable) {
+          const timer = setTimeout(() => searchInputRef.current?.focus(), 30)
+          return () => clearTimeout(timer)
+        }
       }
-    }, [isOpen, selectedIndex])
+    }, [isOpen, isSearchable, selectedFilteredIndex])
 
     // Scroll active item into view
     useEffect(() => {
@@ -105,37 +147,47 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     const handleSelect = useCallback(
       (val: string) => {
         onChange?.(val)
-        setIsOpen(false)
+        closeDropdown()
         buttonRef.current?.focus()
       },
-      [onChange]
+      [onChange, closeDropdown]
     )
 
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement | HTMLDivElement>) => {
+    const handleKeyDown = (
+      e: React.KeyboardEvent<HTMLButtonElement | HTMLDivElement | HTMLInputElement>
+    ) => {
       if (disabled) return
 
       switch (e.key) {
         case 'Enter':
-        case ' ':
           e.preventDefault()
           if (!isOpen) {
-            setIsOpen(true)
-          } else if (focusedIndex >= 0 && focusedIndex < options.length) {
-            handleSelect(options[focusedIndex].value)
+            toggleOpen()
+          } else if (focusedIndex >= 0 && focusedIndex < filteredOptions.length) {
+            handleSelect(filteredOptions[focusedIndex].value)
+          }
+          break
+        case ' ':
+          if (e.currentTarget.tagName === 'INPUT') break
+          e.preventDefault()
+          if (!isOpen) {
+            toggleOpen()
+          } else if (focusedIndex >= 0 && focusedIndex < filteredOptions.length) {
+            handleSelect(filteredOptions[focusedIndex].value)
           }
           break
         case 'ArrowDown':
           e.preventDefault()
           if (!isOpen) {
-            setIsOpen(true)
+            toggleOpen()
           } else {
-            setFocusedIndex((prev) => (prev < options.length - 1 ? prev + 1 : prev))
+            setFocusedIndex((prev) => (prev < filteredOptions.length - 1 ? prev + 1 : prev))
           }
           break
         case 'ArrowUp':
           e.preventDefault()
           if (!isOpen) {
-            setIsOpen(true)
+            toggleOpen()
           } else {
             setFocusedIndex((prev) => (prev > 0 ? prev - 1 : prev))
           }
@@ -143,13 +195,14 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         case 'Escape':
           if (isOpen) {
             e.preventDefault()
-            setIsOpen(false)
+            e.stopPropagation()
+            closeDropdown()
             buttonRef.current?.focus()
           }
           break
         case 'Tab':
           if (isOpen) {
-            setIsOpen(false)
+            closeDropdown()
           }
           break
       }
@@ -194,17 +247,15 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             ref={buttonRef}
             type="button"
             disabled={disabled}
-            onClick={() => setIsOpen(!isOpen)}
+            onClick={toggleOpen}
             onKeyDown={handleKeyDown}
             className={cn(
-              // Input styles matching Input.tsx
-              'w-full flex items-center justify-between bg-brand-cream text-xs px-4 py-3.5 border border-neutral-200/80 rounded-xl text-left transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-brand-gold/40 focus:shadow-xs disabled:opacity-50 disabled:cursor-not-allowed font-sans cursor-pointer',
+              'w-full flex items-center justify-between bg-brand-card text-xs px-4 py-3.5 border border-brand-plum/15 hover:border-brand-plum/30 rounded-xl text-left transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-brand-gold/40 focus:shadow-xs disabled:opacity-50 disabled:cursor-not-allowed font-sans cursor-pointer',
               {
-                'border-brand-gold-stroke bg-brand-cream ring-4 ring-brand-gold/40 shadow-xs':
-                  isOpen,
+                'border-brand-gold-stroke bg-white ring-4 ring-brand-gold/40 shadow-xs': isOpen,
                 'border-red-500 focus:border-red-500 focus:ring-red-500/10': error,
                 'text-neutral-400': !selectedOption,
-                'text-brand-plum font-bold': selectedOption,
+                'text-brand-plum font-semibold': selectedOption,
               },
               className
             )}
@@ -216,9 +267,12 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
             <HandDrawnIcon
               name="chevron-down"
-              className={cn('w-4 h-4 text-neutral-400 transition-transform duration-300', {
-                'rotate-180': isOpen,
-              })}
+              className={cn(
+                'w-4 h-4 text-brand-plum/55 transition-transform duration-300 shrink-0 ml-2',
+                {
+                  'rotate-180 text-brand-plum': isOpen,
+                }
+              )}
               aria-hidden="true"
             />
           </button>
@@ -227,56 +281,107 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           <AnimatePresence>
             {isOpen && (
               <motion.div
-                ref={listboxRef}
-                id={listboxId}
-                initial={{ opacity: 0, y: -10, scaleY: 0.95 }}
-                animate={{ opacity: 1, y: 0, scaleY: 1 }}
-                exit={{ opacity: 0, y: -10, scaleY: 0.95 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute z-50 w-full mt-2 bg-brand-cream border border-neutral-200/80 rounded-xl shadow-[0_10px_40px_-10px_rgba(45,38,64,0.1)] origin-top max-h-60 overflow-y-auto outline-none p-1.5 font-sans"
-                role="listbox"
-                tabIndex={-1}
-                onKeyDown={handleKeyDown}
-                aria-activedescendant={
-                  focusedIndex >= 0 ? `${selectId}-opt-${focusedIndex}` : undefined
-                }
-              >
-                {options.length === 0 ? (
-                  <div className="px-4 py-3 text-xs text-neutral-400 text-center font-sans">
-                    Tidak ada opsi
-                  </div>
-                ) : (
-                  options.map((opt, index) => {
-                    const isSelected = opt.value === value
-                    const isFocused = index === focusedIndex
-
-                    return (
-                      <div
-                        key={opt.value}
-                        id={`${selectId}-opt-${index}`}
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => handleSelect(opt.value)}
-                        onMouseMove={() => setFocusedIndex(index)}
-                        className={cn(
-                          'flex items-center justify-between px-3 py-2 text-xs font-sans cursor-pointer transition-colors rounded-lg',
-                          isSelected || isFocused
-                            ? 'bg-brand-gold/40 text-brand-plum font-bold'
-                            : 'text-neutral-600 hover:bg-brand-gold/20'
-                        )}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                        {isSelected && (
-                          <HandDrawnIcon
-                            name="check"
-                            className="w-3.5 h-3.5 flex-shrink-0"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-                    )
-                  })
+                initial={{ opacity: 0, y: openUpward ? 8 : -8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.98 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className={cn(
+                  'absolute z-50 w-full bg-brand-card border border-brand-plum/12 rounded-2xl shadow-[0_18px_48px_-12px_rgba(45,38,64,0.2)] overflow-hidden outline-none font-sans',
+                  openUpward ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top'
                 )}
+              >
+                <div className="card-accent-bar" aria-hidden="true" />
+
+                {isSearchable && (
+                  <div className="p-2 pt-2.5 border-b border-brand-plum/10 bg-brand-cream/55">
+                    <div className="relative flex items-center">
+                      <HandDrawnIcon
+                        name="search"
+                        className="w-3.5 h-3.5 text-brand-plum/50 absolute left-3 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        ref={searchInputRef}
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => {
+                          setSearchTerm(e.target.value)
+                          setFocusedIndex(0)
+                        }}
+                        onKeyDown={handleKeyDown}
+                        placeholder={searchPlaceholder}
+                        className="w-full bg-white text-xs pl-8 pr-7 py-2 rounded-xl border border-brand-plum/12 focus:border-brand-gold-stroke focus:ring-2 focus:ring-brand-gold/35 outline-none text-brand-plum placeholder:text-neutral-400 font-sans"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchTerm('')
+                            setFocusedIndex(0)
+                            searchInputRef.current?.focus()
+                          }}
+                          className="absolute right-2.5 text-neutral-400 hover:text-brand-plum p-0.5 cursor-pointer"
+                          aria-label="Hapus pencarian"
+                        >
+                          <HandDrawnIcon name="close" className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  ref={listboxRef}
+                  id={listboxId}
+                  role="listbox"
+                  tabIndex={-1}
+                  onKeyDown={handleKeyDown}
+                  aria-activedescendant={
+                    focusedIndex >= 0 ? `${selectId}-opt-${focusedIndex}` : undefined
+                  }
+                  className="max-h-56 overflow-y-auto p-1.5 pt-2 space-y-0.5"
+                >
+                  {filteredOptions.length === 0 ? (
+                    <div className="px-4 py-4 text-xs text-neutral-400 text-center font-sans">
+                      {searchTerm ? `Tidak ada hasil untuk "${searchTerm}"` : 'Tidak ada opsi'}
+                    </div>
+                  ) : (
+                    filteredOptions.map((opt, index) => {
+                      const isSelected = opt.value === value
+                      const isFocused = index === focusedIndex
+
+                      return (
+                        <div
+                          key={opt.value}
+                          id={`${selectId}-opt-${index}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => handleSelect(opt.value)}
+                          onMouseMove={() => setFocusedIndex(index)}
+                          className={cn(
+                            'flex items-center justify-between px-3 py-2.5 text-xs font-sans cursor-pointer transition-colors rounded-xl gap-2',
+                            isSelected
+                              ? 'bg-brand-blue-soft/85 text-brand-plum font-bold'
+                              : isFocused
+                                ? 'bg-brand-gold/45 text-brand-plum font-medium'
+                                : 'text-neutral-600 hover:bg-brand-gold/35 hover:text-brand-plum'
+                          )}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          {isSelected && (
+                            <span className="w-4 h-4 rounded-full bg-brand-plum text-brand-cream flex items-center justify-center shrink-0">
+                              <HandDrawnIcon
+                                name="check"
+                                className="w-2.5 h-2.5 brightness-0 invert"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

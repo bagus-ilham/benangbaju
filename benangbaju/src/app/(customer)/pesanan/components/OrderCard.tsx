@@ -61,7 +61,7 @@ export function OrderCard({
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: index * 0.06, ease: [0.16, 1, 0.3, 1] }}
-      className="border border-brand-plum/10 p-5 sm:p-6 bg-brand-cream transition-all duration-300 rounded-2xl shadow-xs hover:shadow-md font-sans"
+      className="border border-brand-plum/12 p-5 sm:p-6 bg-brand-card transition-all duration-300 rounded-2xl shadow-[0_6px_24px_-12px_rgba(45,38,64,0.08)] hover:shadow-md font-sans relative overflow-hidden"
     >
       {/* Header info */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-brand-plum/10 mb-4 text-sm gap-2">
@@ -163,22 +163,22 @@ export function OrderCard({
                 Batalkan
               </Button>
               <Button
-                variant="accent"
+                variant="cta"
                 onClick={() => onPayOrder(order.order_number)}
                 className="text-xs py-2 px-4 uppercase font-bold"
               >
-                Bayar Sekarang
+                {isMY ? 'Pay Now' : 'Bayar Sekarang'}
               </Button>
             </>
           )}
 
           {order.status === 'shipped' && (
             <Button
-              variant="accent"
+              variant="cta"
               onClick={() => onConfirmDelivery(order.id, order.order_number)}
               className="text-xs py-2 px-4 uppercase font-bold"
             >
-              Selesai (Terima Barang)
+              {isMY ? 'Complete Order' : 'Selesai (Terima Barang)'}
             </Button>
           )}
         </div>

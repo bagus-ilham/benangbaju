@@ -49,7 +49,8 @@ export default function ForgotPasswordPage(): React.JSX.Element {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
     >
-      <Card bordered={true} className="w-full max-w-md shadow-lg p-8 md:p-10 border-neutral-200">
+      <Card variant="elevated" bordered={true} className="w-full max-w-md p-8 md:p-10 relative overflow-hidden">
+        <div className="card-accent-bar" aria-hidden="true" />
         <div className="flex flex-col space-y-2 text-center mb-8 items-center">
           <div className="relative h-6 w-28 mb-1">
             <Image
@@ -76,7 +77,7 @@ export default function ForgotPasswordPage(): React.JSX.Element {
               atau spam email Anda.
             </p>
             <Link href="/masuk" className="w-full block">
-              <Button variant="primary" className="w-full">
+              <Button variant="cta" className="w-full">
                 Kembali ke Halaman Masuk
               </Button>
             </Link>
@@ -92,7 +93,7 @@ export default function ForgotPasswordPage(): React.JSX.Element {
               required
             />
 
-            <Button type="submit" variant="primary" className="w-full" isLoading={isLoading}>
+            <Button type="submit" variant="cta" className="w-full" isLoading={isLoading}>
               Kirim Tautan Reset
             </Button>
           </form>

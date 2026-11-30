@@ -78,12 +78,9 @@ export function ProductStickyAction({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 80, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 260, damping: 25 }}
-          className="fixed bottom-0 left-0 right-0 z-40 bg-brand-cream/95 backdrop-blur-md border-t border-brand-plum/10 shadow-[0_-10px_30px_-10px_rgba(45,38,64,0.14)] py-3 px-4 md:py-4 md:px-8 rounded-t-3xl font-sans overflow-hidden"
+          className="fixed bottom-0 left-0 right-0 z-40 bg-brand-card/95 backdrop-blur-md border-t border-brand-plum/12 shadow-[0_-10px_30px_-10px_rgba(45,38,64,0.16)] py-3 px-4 md:py-3.5 md:px-8 rounded-t-3xl font-sans overflow-hidden"
         >
-          <div
-            className="card-accent-bar"
-            aria-hidden="true"
-          />
+          <div className="card-accent-bar" aria-hidden="true" />
           <div className="mx-auto max-w-7xl flex items-center justify-between gap-4">
             {/* Product Info (Desktop/Tablet) */}
             <div className="hidden sm:flex items-center space-x-3">
@@ -101,7 +98,7 @@ export function ProductStickyAction({
                 />
               </div>
               <div>
-                <div className="text-sm font-serif font-medium text-brand-plum line-clamp-1 leading-snug">
+                <div className="text-sm font-serif font-semibold text-brand-plum line-clamp-1 leading-snug">
                   {product.name}
                 </div>
                 <div className="flex items-baseline gap-1.5 mt-0.5">
@@ -111,7 +108,7 @@ export function ProductStickyAction({
                         {formatMYR(currentPriceMyr)}
                       </span>
                       {comparePriceMyr && comparePriceMyr > currentPriceMyr && (
-                        <span className="text-[10px] text-neutral-500 line-through font-sans">
+                        <span className="text-[10px] text-neutral-400 line-through font-sans">
                           {formatMYR(comparePriceMyr)}
                         </span>
                       )}
@@ -122,7 +119,7 @@ export function ProductStickyAction({
                         {formatIDR(currentPrice)}
                       </span>
                       {comparePrice && comparePrice > currentPrice && (
-                        <span className="text-[10px] text-neutral-500 line-through font-sans">
+                        <span className="text-[10px] text-neutral-400 line-through font-sans">
                           {formatIDR(comparePrice)}
                         </span>
                       )}
@@ -134,12 +131,12 @@ export function ProductStickyAction({
 
             {/* Variant and Action Buttons */}
             <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-              {/* Small variant display or picker dropdown */}
               {product.product_variants.length > 0 && (
                 <div className="text-xs font-sans text-neutral-600">
                   {selectedVariant ? (
                     <span>
-                      {market === 'MY' ? 'Variant:' : 'Varian:'} <strong className="text-brand-plum">{selectedVariant.name}</strong>
+                      {market === 'MY' ? 'Variant:' : 'Varian:'}{' '}
+                      <strong className="text-brand-plum">{selectedVariant.name}</strong>
                     </span>
                   ) : (
                     <span className="italic text-neutral-400">
@@ -152,23 +149,23 @@ export function ProductStickyAction({
               <div className="flex gap-2">
                 <Button
                   onClick={onAddToCart}
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
-                  className="py-2.5 px-4 text-[10px]"
+                  className="py-2.5 px-4 text-[10px] font-bold"
                   isLoading={isAdding}
                   disabled={!selectedVariant || activeStock <= 0}
                 >
-                  {market === 'MY' ? 'Bag' : 'Keranjang'}
+                  {market === 'MY' ? '+ Bag' : '+ Keranjang'}
                 </Button>
                 <Button
                   onClick={onBuyNow}
-                  variant="accent"
+                  variant="cta"
                   size="sm"
                   className="py-2.5 px-4 text-[10px] font-bold"
                   isLoading={isBuying}
                   disabled={!selectedVariant || activeStock <= 0}
                 >
-                  {market === 'MY' ? 'Buy Now' : 'Beli'}
+                  {market === 'MY' ? 'Buy Now' : 'Beli Sekarang'}
                 </Button>
               </div>
             </div>

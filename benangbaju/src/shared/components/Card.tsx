@@ -5,7 +5,7 @@ interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   hoverEffect?: boolean
   padding?: 'none' | 'sm' | 'md' | 'lg'
   bordered?: boolean
-  variant?: 'solid' | 'glass'
+  variant?: 'solid' | 'glass' | 'elevated'
 }
 
 export function Card({
@@ -25,13 +25,16 @@ export function Card({
 
         // Varian Warna
         variant === 'solid' && 'bg-brand-cream',
-        variant === 'glass' && 'bg-brand-cream/80 backdrop-blur-xl',
+        variant === 'elevated' && 'bg-brand-card',
+        variant === 'glass' && 'bg-brand-card/85 backdrop-blur-xl',
 
         // Border state
         bordered
           ? variant === 'glass'
-            ? 'border border-neutral-200/60 shadow-xs'
-            : 'border border-neutral-200/80 shadow-[0_4px_20px_-4px_rgba(45,38,64,0.03)]'
+            ? 'border border-brand-plum/10 shadow-xs'
+            : variant === 'elevated'
+              ? 'border border-brand-plum/10 shadow-[0_10px_32px_-12px_rgba(45,38,64,0.08)]'
+              : 'border border-neutral-200/80 shadow-[0_4px_20px_-4px_rgba(45,38,64,0.03)]'
           : '',
 
         // Hover Effect Premium

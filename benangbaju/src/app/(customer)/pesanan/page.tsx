@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { motion } from 'framer-motion'
 import { useAuthStore } from '@/modules/users/stores/authStore'
 import {
   useOrdersList,
@@ -176,24 +177,40 @@ export default function PesananPage(): React.JSX.Element {
           <span className="text-brand-plum font-bold">Pesanan Saya</span>
         </div>
 
-        {/* Tab Filter */}
-        <div className="flex border-b border-neutral-200 overflow-x-auto no-scrollbar mb-8 -mx-4 px-4 sm:mx-0 sm:px-0">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id)
-                setPage(1)
-              }}
-              className={`py-3.5 px-4 text-xs font-sans uppercase tracking-wider whitespace-nowrap border-b-2 transition duration-200 -mb-[2px] cursor-pointer ${
-                activeTab === tab.id
-                  ? 'border-brand-plum text-brand-plum font-bold'
-                  : 'border-transparent text-neutral-500 hover:text-brand-blue-text hover:border-brand-blue/40'
-              }`}
-            >
-              {tab.id === 'all' ? (isMY ? 'All' : 'Semua') : getOrderStatusLabel(tab.id, isMY)}
-            </button>
-          ))}
+        {/* Sliding Pill Tab Filter */}
+        <div className="flex overflow-x-auto scrollbar-none mb-8 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="inline-flex items-center gap-1 p-1.5 bg-brand-card border border-brand-plum/12 rounded-2xl shadow-2xs">
+            {STATUS_TABS.map((tab) => {
+              const isTabActive = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleTabChange(tab.id)}
+                  className={`relative py-2 px-4 text-[11px] font-sans uppercase tracking-wider whitespace-nowrap rounded-xl transition-colors duration-200 cursor-pointer z-10 ${
+                    isTabActive
+                      ? 'text-brand-cream font-bold'
+                      : 'text-neutral-600 hover:text-brand-plum font-semibold'
+                  }`}
+                >
+                  {isTabActive && (
+                    <motion.span
+                      layoutId="orders-status-tab"
+                      className="absolute inset-0 bg-brand-plum rounded-xl -z-10 shadow-xs"
+                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                    />
+                  )}
+                  <span>
+                    {tab.id === 'all'
+                      ? isMY
+                        ? 'All'
+                        : 'Semua'
+                      : getOrderStatusLabel(tab.id, isMY)}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {/* Orders Listing */}

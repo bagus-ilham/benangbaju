@@ -1,5 +1,5 @@
 export { CheckoutAddressForm } from './CheckoutAddressForm'
 export { CheckoutSummaryCard } from './CheckoutSummaryCard'
 export { CheckoutProgressBar } from './CheckoutProgressBar'
-export { PaymentMethodSelector, calculateChannelFee } from './PaymentMethodSelector'
-
+export { PaymentMethodSelector, calculateChannelFee, calculateChannelFeeMyr } from './PaymentMethodSelector'
+export { PaymentChannelBadge } from './PaymentChannelBadge'

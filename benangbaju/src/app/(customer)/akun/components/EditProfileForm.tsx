@@ -31,7 +31,7 @@ export function EditProfileForm({
   return (
     <motion.div
       variants={itemVariants}
-      className="border border-brand-plum/10 p-6 sm:p-8 rounded-3xl bg-brand-cream shadow-xs relative overflow-hidden group"
+      className="border border-brand-plum/12 p-6 sm:p-8 rounded-3xl bg-brand-card shadow-[0_8px_28px_-12px_rgba(45,38,64,0.08)] relative overflow-hidden group"
     >
       <div className="card-accent-bar" />
       <div className="flex items-center gap-3 mb-6 pb-4 border-b border-brand-plum/10">
@@ -79,7 +79,7 @@ export function EditProfileForm({
         <div className="pt-4 border-t border-brand-plum/10 flex justify-end">
           <Button
             type="submit"
-            variant="accent"
+            variant="cta"
             isLoading={isSaving}
             className="text-xs uppercase tracking-widest font-bold py-3 px-6"
           >

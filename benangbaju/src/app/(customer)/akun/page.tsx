@@ -6,12 +6,12 @@ import { motion } from 'framer-motion'
 import { useAuthStore } from '@/modules/users/stores/authStore'
 import { createBrowserClient } from '@/lib/supabase/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { Button, Input, AuthLoading, PageContainer, PageHero } from '@/shared/components'
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+import { Button, Input, AuthLoading, PageContainer, PageHero, HandDrawnIcon } from '@/shared/components'
 import { SmartLink as Link } from '@/shared/components'
 import toast from 'react-hot-toast'
 import { AccountNavMenu, EditProfileForm, ChangePasswordForm } from './components'
 import { useMarket } from '@/shared/stores/marketStore'
+import { useWishlistStore } from '@/modules/products/stores/wishlistStore'
 
 const supabase = createBrowserClient()
 
@@ -38,6 +38,7 @@ export default function AkunPage(): React.JSX.Element {
   const market = useMarket()
   const isMY = market === 'MY'
   const router = useRouter()
+  const wishlistCount = useWishlistStore((s) => s.productIds.length)
   const {
     user,
     profile,
@@ -187,7 +188,61 @@ export default function AkunPage(): React.JSX.Element {
             />
 
             {/* Forms Section */}
-            <div className="md:col-span-2 space-y-8">
+            <div className="md:col-span-2 space-y-6">
+              {/* Quick Access Tiles */}
+              <motion.div variants={itemVariants} className="grid grid-cols-3 gap-3">
+                <Link
+                  href="/pesanan"
+                  className="p-4 bg-brand-card border border-brand-plum/12 rounded-2xl shadow-2xs hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2 group"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-brand-blue-soft flex items-center justify-center text-brand-plum">
+                    <HandDrawnIcon name="clipboard-list" className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block text-xs font-sans font-bold text-brand-plum group-hover:text-brand-blue-text">
+                      {isMY ? 'My Orders' : 'Pesanan Saya'}
+                    </span>
+                    <span className="block text-[10px] text-neutral-500">
+                      {isMY ? 'Track shipments' : 'Lacak pengiriman'}
+                    </span>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/akun/alamat"
+                  className="p-4 bg-brand-card border border-brand-plum/12 rounded-2xl shadow-2xs hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2 group"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-brand-gold/75 flex items-center justify-center text-brand-plum">
+                    <HandDrawnIcon name="map-pin" className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block text-xs font-sans font-bold text-brand-plum group-hover:text-brand-blue-text">
+                      {isMY ? 'Addresses' : 'Buku Alamat'}
+                    </span>
+                    <span className="block text-[10px] text-neutral-500">
+                      {isMY ? 'Manage delivery' : 'Kelola tujuan kirim'}
+                    </span>
+                  </div>
+                </Link>
+
+                <Link
+                  href="/wishlist"
+                  className="p-4 bg-brand-card border border-brand-plum/12 rounded-2xl shadow-2xs hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-2 group"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-brand-blue-soft/65 flex items-center justify-center text-brand-plum">
+                    <HandDrawnIcon name="heart" className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="block text-xs font-sans font-bold text-brand-plum group-hover:text-brand-blue-text">
+                      Wishlist ({wishlistCount})
+                    </span>
+                    <span className="block text-[10px] text-neutral-500">
+                      {isMY ? 'Saved items' : 'Produk disimpan'}
+                    </span>
+                  </div>
+                </Link>
+              </motion.div>
+
               {/* Edit Profile Form */}
               <EditProfileForm
                 itemVariants={itemVariants}

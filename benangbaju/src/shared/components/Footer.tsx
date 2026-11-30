@@ -19,17 +19,36 @@ interface FooterProps {
   topEdge?: SectionEdgeStyle
 }
 
-export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Element {
+const TRUST_PARTNERS_ID = [
+  'QRIS',
+  'BCA Virtual Account',
+  'Mandiri',
+  'BNI · BRI',
+  'ShopeePay · OVO · DANA',
+  'JNE · J&T · SiCepat',
+]
+
+const TRUST_PARTNERS_MY = [
+  'DuitNow QR',
+  "Touch 'n Go",
+  'Maybank MAE',
+  'Cross-Border QRIS',
+  'Ninja Van International',
+  'Lion Parcel Interpack',
+]
+
+export function Footer({ topEdge = 'scallop' }: FooterProps = {}): React.JSX.Element {
   const market = useMarket()
   const isMY = market === 'MY'
   const { logoUrl, instagramUrl, tiktokUrl, whatsappUrl, shopeeUrl, shopeeMyUrl } = useSiteSettings()
   const activeShopeeUrl = isMY ? shopeeMyUrl : shopeeUrl
+  const partners = isMY ? TRUST_PARTNERS_MY : TRUST_PARTNERS_ID
 
   return (
     <footer
       className={cn(
         'relative bg-brand-gold text-brand-plum pt-6 pb-20 md:pb-0',
-        topEdge === 'flat' && 'border-t border-brand-gold-stroke/70'
+        topEdge === 'flat' ? 'border-t border-brand-gold-stroke/70' : 'mt-6'
       )}
     >
       <SectionBandEdges
@@ -76,7 +95,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
 
             {/* Col 2: Pelayanan Pelanggan */}
             <div className="flex flex-col space-y-3">
-              <p className="text-sm font-serif font-medium tracking-tight text-brand-plum">
+              <p className="text-sm font-serif font-semibold tracking-tight text-brand-plum">
                 {isMY ? 'Customer Care' : 'Pelayanan'}
               </p>
               <ul className="space-y-2">
@@ -117,7 +136,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
 
             {/* Col 3: Kebijakan & Hukum */}
             <div className="flex flex-col space-y-3">
-              <p className="text-sm font-serif font-medium tracking-tight text-brand-plum">
+              <p className="text-sm font-serif font-semibold tracking-tight text-brand-plum">
                 {isMY ? 'Information' : 'Informasi'}
               </p>
               <ul className="space-y-2">
@@ -150,7 +169,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
 
             {/* Col 4: Social */}
             <div className="flex flex-col space-y-3">
-              <p className="text-sm font-serif font-medium tracking-tight text-brand-plum">
+              <p className="text-sm font-serif font-semibold tracking-tight text-brand-plum">
                 {isMY ? 'Follow Us' : 'Ikuti Kami'}
               </p>
               <p className="text-xs text-brand-plum/80 font-sans mt-1">
@@ -164,7 +183,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
                     href={instagramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2.5 bg-brand-cream/75 border border-brand-plum/15 text-brand-plum hover:bg-brand-cream hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
+                    className="p-2.5 bg-brand-card/90 border border-brand-plum/15 text-brand-plum hover:bg-white hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
                     aria-label="Instagram"
                   >
                     <HandDrawnIcon name="instagram" className="w-4 h-4" />
@@ -175,7 +194,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
                     href={tiktokUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2.5 bg-brand-cream/75 border border-brand-plum/15 text-brand-plum hover:bg-brand-cream hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
+                    className="p-2.5 bg-brand-card/90 border border-brand-plum/15 text-brand-plum hover:bg-white hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
                     aria-label="TikTok"
                   >
                     <HandDrawnIcon name="tiktok" className="w-4 h-4" />
@@ -186,7 +205,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2.5 bg-brand-cream/75 border border-brand-plum/15 text-brand-plum hover:bg-brand-cream hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
+                    className="p-2.5 bg-brand-card/90 border border-brand-plum/15 text-brand-plum hover:bg-white hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
                     aria-label="WhatsApp"
                   >
                     <HandDrawnIcon name="whatsapp" className="w-4 h-4" />
@@ -197,7 +216,7 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
                     href={activeShopeeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2.5 bg-brand-cream/75 border border-brand-plum/15 text-brand-plum hover:bg-brand-cream hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
+                    className="p-2.5 bg-brand-card/90 border border-brand-plum/15 text-brand-plum hover:bg-white hover:border-brand-plum/30 hover:-translate-y-0.5 transition-all duration-200 rounded-xl flex items-center justify-center shadow-2xs"
                     aria-label={isMY ? 'Shopee Malaysia' : 'Shopee'}
                   >
                     <HandDrawnIcon name="shopee" className="w-4 h-4" />
@@ -207,9 +226,27 @@ export function Footer({ topEdge = 'flat' }: FooterProps = {}): React.JSX.Elemen
             </div>
           </div>
 
+          {/* Monochrome Payment & Logistics Trust Strip */}
+          <div className="mt-10 pt-6 border-t border-brand-plum/10 flex flex-col md:flex-row items-center justify-between gap-3">
+            <span className="text-[10px] font-sans font-bold uppercase tracking-[0.16em] text-brand-plum/65 flex items-center gap-1.5 shrink-0">
+              <HandDrawnIcon name="lock" className="w-3 h-3" />
+              <span>{isMY ? 'Supported Payments & Couriers' : 'Pembayaran & Pengiriman Resmi'}</span>
+            </span>
+            <div className="flex flex-wrap items-center justify-center md:justify-end gap-1.5">
+              {partners.map((name) => (
+                <span
+                  key={name}
+                  className="px-2.5 py-1 rounded-lg bg-brand-card/70 border border-brand-plum/12 text-[10px] font-sans font-semibold text-brand-plum/80 tracking-wide"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          </div>
+
           {/* Decorative Stitch Line Divider */}
           <div
-            className="mt-10 pt-4 flex justify-center opacity-45 select-none pointer-events-none"
+            className="mt-8 pt-2 flex justify-center opacity-45 select-none pointer-events-none"
             aria-hidden="true"
           >
             <Image

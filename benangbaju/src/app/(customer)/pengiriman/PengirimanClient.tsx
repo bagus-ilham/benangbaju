@@ -12,7 +12,9 @@ export function PengirimanClient(): React.JSX.Element {
     {
       name: 'JNE (Reguler / Oke / Yes)',
       area: isMY ? 'All Indonesia' : 'Seluruh Indonesia',
-      timeline: isMY ? '1 – 3 business days (YES), 2 – 5 business days (REG)' : '1 – 3 hari kerja (YES), 2 – 5 hari kerja (REG)',
+      timeline: isMY
+        ? '1 – 3 business days (YES), 2 – 5 business days (REG)'
+        : '1 – 3 hari kerja (YES), 2 – 5 hari kerja (REG)',
     },
     {
       name: 'J&T Express',
@@ -22,7 +24,9 @@ export function PengirimanClient(): React.JSX.Element {
     {
       name: 'SiCepat (Reg / Best)',
       area: isMY ? 'All Indonesia' : 'Seluruh Indonesia',
-      timeline: isMY ? '1 – 3 business days (BEST), 2 – 4 business days (REG)' : '1 – 3 hari kerja (BEST), 2 – 4 hari kerja (REG)',
+      timeline: isMY
+        ? '1 – 3 business days (BEST), 2 – 4 business days (REG)'
+        : '1 – 3 hari kerja (BEST), 2 – 4 hari kerja (REG)',
     },
     {
       name: 'POS Indonesia',
@@ -34,18 +38,30 @@ export function PengirimanClient(): React.JSX.Element {
   const internationalPartners = [
     {
       name: 'Ninja Van International (West Malaysia)',
-      area: isMY ? 'Peninsular Malaysia (Postcodes 01000–86999)' : 'Semenanjung Malaysia (Poskod 01000–86999)',
-      timeline: isMY ? '3 – 7 business days (Cross-border Air Freight)' : '3 – 7 hari kerja (Cross-border Air Freight)',
+      area: isMY
+        ? 'Peninsular Malaysia (Postcodes 01000–86999)'
+        : 'Semenanjung Malaysia (Poskod 01000–86999)',
+      timeline: isMY
+        ? '3 – 7 business days (Cross-border Air Freight)'
+        : '3 – 7 hari kerja (Cross-border Air Freight)',
     },
     {
       name: 'Lion Parcel INTERPACK (West & East Malaysia)',
-      area: isMY ? 'All Malaysia (Postcodes 01000–98999)' : 'Seluruh Malaysia (Poskod 01000–98999)',
-      timeline: isMY ? '3 – 7 days (West) / 7 – 14 days (East)' : '3 – 7 hari (Barat) / 7 – 14 hari (Timur)',
+      area: isMY
+        ? 'All Malaysia (Postcodes 01000–98999)'
+        : 'Seluruh Malaysia (Poskod 01000–98999)',
+      timeline: isMY
+        ? '3 – 7 days (West) / 7 – 14 days (East)'
+        : '3 – 7 hari (Barat) / 7 – 14 hari (Timur)',
     },
     {
       name: 'International Air Express (East Malaysia)',
-      area: isMY ? 'Sabah, Sarawak & WP Labuan (Postcodes 87000–98999)' : 'Sabah, Sarawak & WP Labuan (Poskod 87000–98999)',
-      timeline: isMY ? '7 – 14 business days (Cross-border Air)' : '7 – 14 hari kerja (Cross-border Air)',
+      area: isMY
+        ? 'Sabah, Sarawak & WP Labuan (Postcodes 87000–98999)'
+        : 'Sabah, Sarawak & WP Labuan (Poskod 87000–98999)',
+      timeline: isMY
+        ? '7 – 14 business days (Cross-border Air)'
+        : '7 – 14 hari kerja (Cross-border Air)',
     },
   ]
 
@@ -64,42 +80,42 @@ export function PengirimanClient(): React.JSX.Element {
         <div className="max-w-3xl mx-auto space-y-12">
           {/* Delivery Terms Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-            <div className="border border-brand-blue-stroke/55 p-6 space-y-3 bg-brand-blue-soft/40 rounded-2xl shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-              <div className="p-2 bg-brand-cream border border-brand-plum/10 w-max rounded-xl">
+            <div className="border border-brand-plum/12 p-6 space-y-3 bg-brand-card rounded-2xl shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+              <div className="p-2.5 bg-brand-blue-soft border border-brand-blue-stroke/60 w-max rounded-xl">
                 <HandDrawnIcon name="package" className="h-4 w-4" />
               </div>
-              <h2 className="font-serif text-brand-plum font-medium text-base tracking-tight">
+              <h2 className="font-serif text-brand-plum font-semibold text-base tracking-tight">
                 {isMY ? 'Weight Calculation' : 'Perhitungan Berat'}
               </h2>
-              <p className="text-xs text-brand-plum/80 leading-relaxed font-medium">
+              <p className="text-xs text-neutral-600 leading-relaxed">
                 {isMY
                   ? 'Product weight is calculated in grams. Total parcel weight is rounded up to the nearest 1,000 grams (1 kg) in accordance with domestic and export courier regulations.'
                   : 'Berat produk dihitung dalam satuan gram. Total berat pesanan akan dibulatkan ke atas per 1.000 gram (1 kg) sesuai regulasi ekspedisi rekanan domestik maupun ekspor.'}
               </p>
             </div>
 
-            <div className="border border-brand-gold-stroke/45 p-6 rounded-2xl space-y-3 bg-brand-gold/50 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-              <div className="p-2 bg-brand-cream border border-brand-plum/10 rounded-xl w-max">
+            <div className="border border-brand-plum/12 p-6 rounded-2xl space-y-3 bg-brand-card shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+              <div className="p-2.5 bg-brand-gold/70 border border-brand-gold-stroke/60 rounded-xl w-max">
                 <HandDrawnIcon name="hanger" className="h-4 w-4" />
               </div>
-              <h2 className="font-serif text-brand-plum font-medium text-base tracking-tight">
+              <h2 className="font-serif text-brand-plum font-semibold text-base tracking-tight">
                 {isMY ? 'Dispatch Schedule' : 'Jadwal Kirim'}
               </h2>
-              <p className="text-xs text-brand-plum/80 leading-relaxed font-medium">
+              <p className="text-xs text-neutral-600 leading-relaxed">
                 {isMY
                   ? 'Orders with verified payment before 16:00 MYT (15:00 WIB) are dispatched on the same business day. Orders placed after this cutoff are handed over to couriers on the next working day.'
                   : 'Pesanan dengan pembayaran terverifikasi sebelum pukul 15:00 WIB (16:00 MYT) diproses pada hari kerja yang sama. Setelah jam tersebut, paket diserahkan ke kurir pada hari kerja berikutnya.'}
               </p>
             </div>
 
-            <div className="border border-brand-blue-stroke/55 p-6 rounded-2xl space-y-3 bg-brand-blue-soft/60 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-              <div className="p-2 bg-brand-cream border border-brand-plum/10 rounded-xl w-max">
+            <div className="border border-brand-plum/12 p-6 rounded-2xl space-y-3 bg-brand-card shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+              <div className="p-2.5 bg-brand-blue-soft border border-brand-blue-stroke/60 rounded-xl w-max">
                 <HandDrawnIcon name="clothes" className="h-4 w-4" />
               </div>
-              <h2 className="font-serif text-brand-plum font-medium text-base tracking-tight">
+              <h2 className="font-serif text-brand-plum font-semibold text-base tracking-tight">
                 {isMY ? 'Transit Guarantee' : 'Garansi Asuransi'}
               </h2>
-              <p className="text-xs text-brand-plum/80 leading-relaxed font-medium">
+              <p className="text-xs text-neutral-600 leading-relaxed">
                 {isMY
                   ? 'Every parcel is covered by courier delivery guarantees. In the unlikely event of parcel loss in transit, a replacement or full resolution will be provided.'
                   : 'Setiap pengiriman paket dilindungi jaminan ekspedisi. Apabila paket terbukti hilang dalam perjalanan, kami akan mengirimkan paket pengganti atau memberikan solusi terbaik.'}
@@ -110,27 +126,33 @@ export function PengirimanClient(): React.JSX.Element {
           {/* Domestic Courier Section */}
           <div className="space-y-4 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-lg font-medium tracking-tight text-brand-plum flex items-center gap-2">
+              <h2 className="font-serif text-lg font-semibold tracking-tight text-brand-plum flex items-center gap-2">
                 <MarketFlagIcon market="ID" className="w-5 h-5" />
-                <span>{isMY ? 'Domestic Delivery Partners (Indonesia)' : 'Mitra Ekspedisi Domestik (Indonesia)'}</span>
+                <span>
+                  {isMY
+                    ? 'Domestic Delivery Partners (Indonesia)'
+                    : 'Mitra Ekspedisi Domestik (Indonesia)'}
+                </span>
               </h2>
-              <span className="text-[10px] font-bold text-brand-plum/70 bg-brand-gold/60 px-2.5 py-1 rounded-full uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-brand-plum bg-brand-gold/65 border border-brand-gold-stroke/60 px-2.5 py-1 rounded-full uppercase tracking-wider">
                 {isMY ? 'Bandung Warehouse (40164)' : 'Gudang Bandung (40164)'}
               </span>
             </div>
 
-            <div className="border border-brand-plum/10 overflow-hidden rounded-2xl bg-brand-cream shadow-xs hover:shadow-md transition-all duration-300">
+            <div className="border border-brand-plum/12 overflow-x-auto rounded-2xl bg-brand-card shadow-2xs">
               <table className="w-full text-left border-collapse text-xs font-sans">
                 <thead>
                   <tr className="bg-brand-gold/55 border-b border-brand-plum/10 text-brand-plum font-bold uppercase tracking-wider text-[10px]">
                     <th className="p-4">{isMY ? 'Courier' : 'Ekspedisi'}</th>
                     <th className="p-4">{isMY ? 'Coverage Area' : 'Cakupan Wilayah'}</th>
-                    <th className="p-4">{isMY ? 'Estimated Delivery Time (ETD)' : 'Estimasi Pengiriman (ETD)'}</th>
+                    <th className="p-4">
+                      {isMY ? 'Estimated Delivery Time (ETD)' : 'Estimasi Pengiriman (ETD)'}
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-100 font-medium text-neutral-600">
+                <tbody className="divide-y divide-brand-plum/8 font-medium text-neutral-600">
                   {domesticPartners.map((partner, idx) => (
-                    <tr key={idx} className="hover:bg-neutral-50/50 transition-colors">
+                    <tr key={idx} className="hover:bg-brand-cream/60 transition-colors">
                       <td className="p-4 font-bold text-brand-plum">{partner.name}</td>
                       <td className="p-4">{partner.area}</td>
                       <td className="p-4">{partner.timeline}</td>
@@ -141,10 +163,10 @@ export function PengirimanClient(): React.JSX.Element {
             </div>
           </div>
 
-          {/* International Courier Section */}
+          {/* International Courier Section — Cohesive Benangbaju Blue/Plum Palette */}
           <div className="space-y-4 pt-4 border-t border-brand-plum/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif text-lg font-medium tracking-tight text-emerald-950 flex items-center gap-2">
+              <h2 className="font-serif text-lg font-semibold tracking-tight text-brand-plum flex items-center gap-2">
                 <MarketFlagIcon market="MY" className="w-5 h-5" />
                 <span>
                   {isMY
@@ -152,24 +174,26 @@ export function PengirimanClient(): React.JSX.Element {
                     : 'Pengiriman Internasional: Seluruh Malaysia (Barat & Timur)'}
                 </span>
               </h2>
-              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full uppercase tracking-wider">
+              <span className="text-[10px] font-bold text-brand-plum bg-brand-blue-soft border border-brand-blue-stroke px-2.5 py-1 rounded-full uppercase tracking-wider">
                 {isMY ? 'Official Export' : 'Ekspor Resmi'}
               </span>
             </div>
 
-            <div className="border border-emerald-200 overflow-hidden rounded-2xl bg-brand-cream shadow-xs hover:shadow-md transition-all duration-300">
+            <div className="border border-brand-blue-stroke/80 overflow-x-auto rounded-2xl bg-brand-card shadow-2xs">
               <table className="w-full text-left border-collapse text-xs font-sans">
                 <thead>
-                  <tr className="bg-emerald-50 border-b border-emerald-200 text-emerald-950 font-bold uppercase tracking-wider text-[10px]">
+                  <tr className="bg-brand-blue-soft/75 border-b border-brand-blue-stroke/70 text-brand-plum font-bold uppercase tracking-wider text-[10px]">
                     <th className="p-4">{isMY ? 'Courier Service' : 'Layanan Ekspedisi'}</th>
                     <th className="p-4">{isMY ? 'Postcode Coverage' : 'Cakupan Poskod'}</th>
-                    <th className="p-4">{isMY ? 'Estimated Delivery Time (ETD)' : 'Estimasi Waktu Tiba (ETD)'}</th>
+                    <th className="p-4">
+                      {isMY ? 'Estimated Delivery Time (ETD)' : 'Estimasi Waktu Tiba (ETD)'}
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-emerald-100 font-medium text-neutral-600">
+                <tbody className="divide-y divide-brand-plum/8 font-medium text-neutral-600">
                   {internationalPartners.map((partner, idx) => (
-                    <tr key={idx} className="hover:bg-emerald-50/30 transition-colors">
-                      <td className="p-4 font-bold text-emerald-950">{partner.name}</td>
+                    <tr key={idx} className="hover:bg-brand-blue-soft/25 transition-colors">
+                      <td className="p-4 font-bold text-brand-plum">{partner.name}</td>
                       <td className="p-4">{partner.area}</td>
                       <td className="p-4">{partner.timeline}</td>
                     </tr>
@@ -180,10 +204,14 @@ export function PengirimanClient(): React.JSX.Element {
 
             {/* International Shipping Details Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-              <div className="p-5 bg-white/70 border border-neutral-200/80 rounded-2xl space-y-2">
+              <div className="p-5 bg-brand-card border border-brand-plum/12 rounded-2xl space-y-2 shadow-2xs">
                 <h3 className="font-bold text-xs text-brand-plum uppercase tracking-wider flex items-center gap-1.5">
                   <HandDrawnIcon name="map-pin" className="h-3.5 w-3.5 text-brand-plum" />
-                  <span>{isMY ? '16 Malaysian States & Federal Territories' : 'Cakupan 16 Negeri & Wilayah Persekutuan'}</span>
+                  <span>
+                    {isMY
+                      ? '16 Malaysian States & Federal Territories'
+                      : 'Cakupan 16 Negeri & Wilayah Persekutuan'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-neutral-600 leading-relaxed font-sans">
                   {isMY
@@ -192,10 +220,12 @@ export function PengirimanClient(): React.JSX.Element {
                 </p>
               </div>
 
-              <div className="p-5 bg-white/70 border border-neutral-200/80 rounded-2xl space-y-2">
+              <div className="p-5 bg-brand-card border border-brand-plum/12 rounded-2xl space-y-2 shadow-2xs">
                 <h3 className="font-bold text-xs text-brand-plum uppercase tracking-wider flex items-center gap-1.5">
                   <HandDrawnIcon name="package" className="h-3.5 w-3.5 text-brand-plum" />
-                  <span>{isMY ? 'Shipping Rates & Weight Limits' : 'Ongkos Kirim & Batas Berat'}</span>
+                  <span>
+                    {isMY ? 'Shipping Rates & Weight Limits' : 'Ongkos Kirim & Batas Berat'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-neutral-600 leading-relaxed font-sans">
                   {isMY
@@ -204,10 +234,14 @@ export function PengirimanClient(): React.JSX.Element {
                 </p>
               </div>
 
-              <div className="p-5 bg-white/70 border border-neutral-200/80 rounded-2xl space-y-2">
+              <div className="p-5 bg-brand-card border border-brand-plum/12 rounded-2xl space-y-2 shadow-2xs">
                 <h3 className="font-bold text-xs text-brand-plum uppercase tracking-wider flex items-center gap-1.5">
                   <HandDrawnIcon name="clipboard-list" className="h-3.5 w-3.5 text-brand-plum" />
-                  <span>{isMY ? 'Customs Duties & Taxes (DDU / De Minimis)' : 'Bea Masuk & Pajak (DDU / De Minimis)'}</span>
+                  <span>
+                    {isMY
+                      ? 'Customs Duties & Taxes (DDU / De Minimis)'
+                      : 'Bea Masuk & Pajak (DDU / De Minimis)'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-neutral-600 leading-relaxed font-sans">
                   {isMY
@@ -216,10 +250,14 @@ export function PengirimanClient(): React.JSX.Element {
                 </p>
               </div>
 
-              <div className="p-5 bg-white/70 border border-neutral-200/80 rounded-2xl space-y-2">
+              <div className="p-5 bg-brand-card border border-brand-plum/12 rounded-2xl space-y-2 shadow-2xs">
                 <h3 className="font-bold text-xs text-brand-plum uppercase tracking-wider flex items-center gap-1.5">
                   <HandDrawnIcon name="sparkles" className="h-3.5 w-3.5 text-brand-plum" />
-                  <span>{isMY ? 'Multi-AWB Tracking & Official Export Documents' : 'Pelacakan Multi-AWB & Dokumen Ekspor'}</span>
+                  <span>
+                    {isMY
+                      ? 'Multi-AWB Tracking & Official Export Documents'
+                      : 'Pelacakan Multi-AWB & Dokumen Ekspor'}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-neutral-600 leading-relaxed font-sans">
                   {isMY
@@ -231,11 +269,11 @@ export function PengirimanClient(): React.JSX.Element {
           </div>
 
           {/* Tracking Note */}
-          <div className="space-y-4 text-xs text-neutral-600 leading-relaxed font-medium pt-2">
-            <div className="flex items-start space-x-2">
+          <div className="p-5 bg-brand-gold/45 border border-brand-gold-stroke/60 rounded-2xl text-xs text-brand-plum leading-relaxed">
+            <div className="flex items-start space-x-2.5">
               <HandDrawnIcon name="map-pin" className="h-4 w-4 shrink-0 mt-0.5 text-brand-plum" />
               <p>
-                <span className="font-semibold text-neutral-900">
+                <span className="font-bold">
                   {isMY ? 'Tracking Notice: ' : 'Catatan Pelacakan: '}
                 </span>
                 {isMY
@@ -246,7 +284,7 @@ export function PengirimanClient(): React.JSX.Element {
           </div>
 
           {/* Philosophy Footer quote */}
-          <div className="border-t border-brand-plum/10 pt-8 text-center text-xl text-brand-plum/80 font-accent">
+          <div className="border-t border-brand-plum/10 pt-8 text-center text-xl text-brand-plum/85 font-accent">
             &ldquo;From Bandung to Malaysia — crafted with care, delivered with love.&rdquo;
           </div>
         </div>
@@ -254,4 +292,3 @@ export function PengirimanClient(): React.JSX.Element {
     </div>
   )
 }
-

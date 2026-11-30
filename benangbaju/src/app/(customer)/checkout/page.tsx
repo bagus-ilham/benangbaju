@@ -36,13 +36,15 @@ export default function CheckoutPage(): React.JSX.Element {
         <CheckoutProgressBar checkoutStep={flow.checkoutStep} />
 
         {flow.isMalaysia && !flow.isMalaysiaShippingEnabled && (
-          <div className="mb-6 p-4 rounded-xl border border-red-200 bg-red-50 text-red-700 flex items-start gap-3">
+          <div className="mb-6 p-4 rounded-2xl border border-red-200 bg-red-50 text-red-700 flex items-start gap-3">
             <HandDrawnIcon name="alert-triangle" className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
             <div className="text-sm">
               <p className="font-semibold text-red-800">
-                {isMYUI ? 'International Shipping Disabled' : 'Pengiriman Internasional Dinonaktifkan'}
+                {isMYUI
+                  ? 'International Shipping Disabled'
+                  : 'Pengiriman Internasional Dinonaktifkan'}
               </p>
-              <p className="mt-0.5 text-red-700">
+              <p className="mt-0.5 text-red-700 text-xs leading-relaxed">
                 {isMYUI
                   ? 'Shipping to Malaysia is currently paused by the system. Please select an Indonesian delivery address or contact Customer Care.'
                   : 'Pengiriman ke Malaysia saat ini sedang dinonaktifkan sementara oleh sistem. Silakan pilih alamat pengiriman di Indonesia atau hubungi Customer Service kami.'}
@@ -52,30 +54,37 @@ export default function CheckoutPage(): React.JSX.Element {
         )}
 
         {flow.isMalaysia && flow.hasMyCartIssue && (
-          <div className="mb-6 p-4 rounded-xl border border-brand-gold-stroke/80 bg-brand-gold/70 text-brand-plum flex items-start gap-3">
-            <HandDrawnIcon name="alert-triangle" className="h-5 w-5 text-brand-plum/80 shrink-0 mt-0.5" />
+          <div className="mb-6 p-4 rounded-2xl border border-brand-gold-stroke/80 bg-brand-gold/70 text-brand-plum flex items-start gap-3">
+            <HandDrawnIcon
+              name="alert-triangle"
+              className="h-5 w-5 text-brand-plum/80 shrink-0 mt-0.5"
+            />
             <div className="text-sm">
-              <p className="font-semibold text-brand-plum">Action Required for Malaysia Shipping</p>
+              <p className="font-semibold text-brand-plum">
+                Action Required for Malaysia Shipping
+              </p>
               {flow.unavailableMyItems.length > 0 && (
                 <p className="mt-0.5 text-xs">
-                  {flow.unavailableMyItems.length} item(s) in your bag are not available for Malaysia shipping. Please remove them in your shopping bag first.
+                  {flow.unavailableMyItems.length} item(s) in your bag are not available for
+                  Malaysia shipping. Please remove them in your shopping bag first.
                 </p>
               )}
               {flow.outOfStockMyItems.length > 0 && (
                 <p className="mt-0.5 text-xs">
-                  {flow.outOfStockMyItems.length} item(s) exceed available Malaysia stock. Please reduce quantity in your shopping bag.
+                  {flow.outOfStockMyItems.length} item(s) exceed available Malaysia stock. Please
+                  reduce quantity in your shopping bag.
                 </p>
               )}
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-7 space-y-8"
+            className="lg:col-span-7 space-y-6"
           >
             <CheckoutAddressForm
               addresses={flow.addresses}
@@ -93,7 +102,7 @@ export default function CheckoutPage(): React.JSX.Element {
               myrExchangeRate={flow.myrExchangeRate}
             />
 
-            <div className="bg-brand-cream border border-neutral-200/80 p-6 rounded-2xl shadow-xs">
+            <div className="bg-brand-card border border-brand-plum/12 p-6 rounded-2xl shadow-[0_8px_28px_-12px_rgba(45,38,64,0.08)]">
               <PaymentMethodSelector
                 feeConfigs={flow.feeConfigs}
                 selectedChannelCode={flow.selectedChannel?.channel_code || null}
@@ -113,7 +122,7 @@ export default function CheckoutPage(): React.JSX.Element {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.6, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-            className="lg:col-span-5 space-y-6"
+            className="lg:col-span-5 lg:sticky lg:top-24 space-y-6"
           >
             <CheckoutSummaryCard
               displayItems={flow.displayItems}

@@ -219,10 +219,10 @@ export function AddressModal({
                   type="button"
                   onClick={() => handleCountrySwitch(c.code as SupportedCountryCode)}
                   className={cn(
-                    'flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-semibold transition-all',
+                    'flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer',
                     isSelected
-                      ? 'border-brand-blue-stroke bg-brand-blue/5 text-brand-blue-text shadow-sm'
-                      : 'border-neutral-200 hover:border-neutral-300 text-neutral-600 bg-white'
+                      ? 'border-brand-plum bg-brand-plum text-brand-cream shadow-xs'
+                      : 'border-brand-plum/15 hover:border-brand-plum/30 text-neutral-600 bg-brand-cream/60'
                   )}
                 >
                   <span className="text-base">{c.flag}</span>
@@ -452,7 +452,7 @@ export function AddressModal({
           <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
             {isMY ? 'Cancel' : 'Batal'}
           </Button>
-          <Button type="submit" disabled={isSaving}>
+          <Button type="submit" variant="cta" disabled={isSaving}>
             {isSaving
               ? isMY
                 ? 'Saving...'

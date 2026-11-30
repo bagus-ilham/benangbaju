@@ -87,10 +87,10 @@ export default function AlamatPage(): React.JSX.Element {
               setAddressToEdit(null)
               setModalOpen(true)
             }}
-            variant="accent"
+            variant="cta"
             className="flex items-center justify-center text-xs uppercase tracking-widest font-bold py-3 px-5"
           >
-            <HandDrawnIcon name="plus" className="h-3.5 w-3.5 mr-2" /> {isMY ? "Add Address" : "Tambah Alamat"}
+            <HandDrawnIcon name="plus" className="h-3.5 w-3.5 mr-2 brightness-0 invert" /> {isMY ? "Add Address" : "Tambah Alamat"}
           </Button>
         </div>
 

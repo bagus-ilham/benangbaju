@@ -62,7 +62,11 @@ export default function CartPage(): React.JSX.Element {
         <PageHero
           eyebrow={market === 'MY' ? 'Your Shopping Bag' : 'Pembelian Anda'}
           title={market === 'MY' ? 'Shopping Bag' : 'Keranjang Belanja'}
-          subtitle={market === 'MY' ? 'Loading your shopping bag...' : 'Memuat keranjang belanja Anda...'}
+          subtitle={
+            market === 'MY'
+              ? 'Loading your shopping bag...'
+              : 'Memuat keranjang belanja Anda...'
+          }
         />
         <PageContainer className="py-10 page-content">
           <div className="py-20 text-center text-xs text-neutral-400 uppercase tracking-widest animate-pulse">
@@ -87,7 +91,11 @@ export default function CartPage(): React.JSX.Element {
     }
 
     if (newQty > stock) {
-      toast.error(market === 'MY' ? 'Quantity exceeds available stock.' : 'Jumlah pembelian melebihi stok yang tersedia.')
+      toast.error(
+        market === 'MY'
+          ? 'Quantity exceeds available stock.'
+          : 'Jumlah pembelian melebihi stok yang tersedia.'
+      )
       return
     }
 
@@ -96,7 +104,9 @@ export default function CartPage(): React.JSX.Element {
 
   const handleRemove = async (variantId: string, name: string) => {
     await removeItem(variantId)
-    toast.success(market === 'MY' ? `${name} removed from bag.` : `${name} dihapus dari keranjang.`)
+    toast.success(
+      market === 'MY' ? `${name} removed from bag.` : `${name} dihapus dari keranjang.`
+    )
   }
 
   return (
@@ -105,158 +115,170 @@ export default function CartPage(): React.JSX.Element {
         eyebrow={market === 'MY' ? 'Your Shopping Bag' : 'Pembelian Anda'}
         title={market === 'MY' ? 'Shopping Bag' : 'Keranjang Belanja'}
         subtitle={
-          market === 'MY' ? (items.length > 0 ? `${totalQuantity} items in bag` : 'Your shopping bag') : (items.length > 0 ? `${totalQuantity} item dalam keranjang` : 'Keranjang belanja Anda')
+          market === 'MY'
+            ? items.length > 0
+              ? `${totalQuantity} items in bag`
+              : 'Your shopping bag'
+            : items.length > 0
+              ? `${totalQuantity} item dalam keranjang`
+              : 'Keranjang belanja Anda'
         }
       />
       <PageContainer className="pt-10 pb-20 md:pb-24 page-content">
         {items.length === 0 ? (
           <EmptyState
             title={market === 'MY' ? 'Your Bag is Empty' : 'Keranjang Anda Kosong'}
-            description={market === 'MY' ? 'You have not added any pieces to your shopping bag yet.' : 'Anda belum menambahkan produk apapun ke dalam keranjang belanja.'}
-            action={{ label: market === 'MY' ? 'Explore Collection' : 'Jelajahi Produk', href: '/produk' }}
+            description={
+              market === 'MY'
+                ? 'You have not added any pieces to your shopping bag yet.'
+                : 'Anda belum menambahkan produk apapun ke dalam keranjang belanja.'
+            }
+            action={{
+              label: market === 'MY' ? 'Explore Collection' : 'Jelajahi Produk',
+              href: '/produk',
+            }}
           />
         ) : (
-          // Cart Grid Layout
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* Left: Cart Items List (8 cols) */}
             <div className="lg:col-span-8 space-y-4">
-              <div className="space-y-0">
-                <AnimatePresence mode="popLayout">
-                  {items.map((item) => (
-                    <motion.div
-                      key={item.variantId}
-                      layout
-                      initial={{ opacity: 0, y: 15 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 md:p-6 bg-brand-cream border border-brand-plum/10 rounded-2xl shadow-xs gap-4 mb-4"
-                    >
-                      <div className="flex items-center space-x-4 flex-1 min-w-0">
-                        {item.imageUrl && (
-                          <div className="relative w-16 h-20 md:w-20 md:h-24 border border-brand-plum/10 rounded-xl overflow-hidden shrink-0 bg-brand-surface/65">
-                            <Image
-                              src={getProxiedImageUrl(item.imageUrl)}
-                              alt={item.productName || item.name}
-                              fill
-                              className="object-cover"
-                              sizes="80px"
-                            />
+              <AnimatePresence mode="popLayout">
+                {items.map((item) => (
+                  <motion.div
+                    key={item.variantId}
+                    layout
+                    initial={{ opacity: 0, y: 15 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 md:p-6 bg-brand-card border border-brand-plum/10 rounded-2xl shadow-[0_6px_24px_-12px_rgba(45,38,64,0.08)] gap-4"
+                  >
+                    <div className="flex items-center space-x-4 flex-1 min-w-0">
+                      {item.imageUrl && (
+                        <div className="relative w-16 h-20 md:w-20 md:h-24 border border-brand-plum/10 rounded-xl overflow-hidden shrink-0 bg-brand-surface/65">
+                          <Image
+                            src={getProxiedImageUrl(item.imageUrl)}
+                            alt={item.productName || item.name}
+                            fill
+                            className="object-cover"
+                            sizes="80px"
+                          />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <Link href={`/produk/${item.slug}`} className="block group">
+                          <div className="text-[15px] font-sans font-semibold text-brand-plum group-hover:text-brand-blue-text truncate transition-colors">
+                            {item.productName || item.name}
                           </div>
+                        </Link>
+                        {item.variantName && (
+                          <p className="text-[10px] text-neutral-500 uppercase tracking-wider font-sans font-bold">
+                            {market === 'MY' ? 'Variant:' : 'Varian:'} {item.variantName}
+                          </p>
                         )}
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <Link href={`/produk/${item.slug}`} className="block group">
-                            <div className="text-[15px] font-serif font-medium text-brand-plum group-hover:text-brand-blue-text truncate transition-colors">
-                              {item.productName || item.name}
-                            </div>
-                          </Link>
-                          {item.variantName && (
-                            <p className="text-[10px] text-neutral-600 uppercase tracking-wider font-sans font-semibold">
-                              {market === 'MY' ? 'Variant:' : 'Varian:'} {item.variantName}
-                            </p>
-                          )}
-                          {item.sku && (
-                            <p className="text-[9px] text-neutral-600 font-sans">SKU: {item.sku}</p>
-                          )}
-                          <div className="flex flex-col pt-1">
-                            {isMY ? (
-                              item.priceMyr && Number(item.priceMyr) > 0 ? (
-                                <div className="space-y-1">
-                                  <div className="flex items-baseline space-x-2">
-                                    <span className="text-xs font-sans font-bold text-brand-plum">
-                                      {formatMYR(Number(item.priceMyr) * item.quantity)}
-                                    </span>
-                                    {item.comparePriceMyr &&
-                                      Number(item.comparePriceMyr) > Number(item.priceMyr) && (
-                                        <span className="text-[10px] font-sans text-neutral-400 line-through">
-                                          {formatMYR(Number(item.comparePriceMyr) * item.quantity)}
-                                        </span>
-                                      )}
-                                  </div>
-                                  {(item.stockMy ?? 0) <= 0 ? (
-                                    <span className="block text-[11px] font-bold text-red-600">
-                                      Out of stock for Malaysia (please remove)
-                                    </span>
-                                  ) : item.quantity > (item.stockMy ?? 0) ? (
-                                    <span className="block text-[11px] font-bold text-brand-plum/80">
-                                      Only {item.stockMy} pcs left for Malaysia stock
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <span className="text-[11px] font-bold text-red-600">
-                                  Not available for Malaysia delivery (please remove)
-                                </span>
-                              )
-                            ) : (
-                              <div className="flex items-baseline space-x-2">
-                                <span className="text-xs font-sans font-bold text-brand-plum">
-                                  {formatIDR(item.price * item.quantity)}
-                                </span>
-                                {item.comparePrice && item.comparePrice > item.price && (
-                                  <span className="text-[10px] font-sans text-neutral-600 line-through">
-                                    {formatIDR(item.comparePrice * item.quantity)}
+                        {item.sku && (
+                          <p className="text-[9px] text-neutral-400 font-sans">SKU: {item.sku}</p>
+                        )}
+                        <div className="flex flex-col pt-1">
+                          {isMY ? (
+                            item.priceMyr && Number(item.priceMyr) > 0 ? (
+                              <div className="space-y-1">
+                                <div className="flex items-baseline space-x-2">
+                                  <span className="text-xs font-sans font-bold text-brand-plum">
+                                    {formatMYR(Number(item.priceMyr) * item.quantity)}
                                   </span>
-                                )}
+                                  {item.comparePriceMyr &&
+                                    Number(item.comparePriceMyr) > Number(item.priceMyr) && (
+                                      <span className="text-[10px] font-sans text-neutral-400 line-through">
+                                        {formatMYR(Number(item.comparePriceMyr) * item.quantity)}
+                                      </span>
+                                    )}
+                                </div>
+                                {(item.stockMy ?? 0) <= 0 ? (
+                                  <span className="block text-[11px] font-bold text-red-600">
+                                    Out of stock for Malaysia (please remove)
+                                  </span>
+                                ) : item.quantity > (item.stockMy ?? 0) ? (
+                                  <span className="block text-[11px] font-bold text-brand-plum/80">
+                                    Only {item.stockMy} pcs left for Malaysia stock
+                                  </span>
+                                ) : null}
                               </div>
-                            )}
-                          </div>
+                            ) : (
+                              <span className="text-[11px] font-bold text-red-600">
+                                Not available for Malaysia delivery (please remove)
+                              </span>
+                            )
+                          ) : (
+                            <div className="flex items-baseline space-x-2">
+                              <span className="text-xs font-sans font-bold text-brand-plum">
+                                {formatIDR(item.price * item.quantity)}
+                              </span>
+                              {item.comparePrice && item.comparePrice > item.price && (
+                                <span className="text-[10px] font-sans text-neutral-400 line-through">
+                                  {formatIDR(item.comparePrice * item.quantity)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
+                    </div>
 
-                      {/* Quantity Controls & Actions */}
-                      <div className="flex items-center justify-between w-full sm:w-auto sm:space-x-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-neutral-100">
-                        <div className="flex items-center border border-neutral-200 rounded-xl overflow-hidden bg-neutral-50">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleQtyChange(
-                                item.variantId,
-                                item.quantity,
-                                -1,
-                                isMY ? (item.stockMy ?? 0) : item.stock
-                              )
-                            }
-                            className="p-2 text-neutral-600 hover:text-brand-plum hover:bg-neutral-100 transition-colors cursor-pointer"
-                            aria-label={market === 'MY' ? 'Reduce quantity' : 'Kurangi jumlah'}
-                          >
-                            <HandDrawnIcon name="minus" className="h-3 w-3" />
-                          </button>
-                          <span className="px-3 text-xs font-sans font-bold text-brand-plum min-w-[28px] text-center select-none">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleQtyChange(
-                                item.variantId,
-                                item.quantity,
-                                1,
-                                isMY ? (item.stockMy ?? 0) : item.stock
-                              )
-                            }
-                            className="p-2 text-neutral-600 hover:text-brand-plum hover:bg-neutral-100 transition-colors cursor-pointer"
-                            aria-label={market === 'MY' ? 'Increase quantity' : 'Tambah jumlah'}
-                          >
-                            <HandDrawnIcon name="plus" className="h-3 w-3" />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center space-x-4">
-                          <button
-                            type="button"
-                            onClick={() => handleRemove(item.variantId, item.productName || item.name)}
-                            className="p-2 text-neutral-400 hover:text-red-600 transition-colors flex items-center space-x-1 text-xs font-sans cursor-pointer"
-                            aria-label={market === 'MY' ? 'Delete item' : 'Hapus produk'}
-                          >
-                            <HandDrawnIcon name="trash" className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline text-[10px]">{market === 'MY' ? 'Remove' : 'Hapus'}</span>
-                          </button>
-                        </div>
+                    {/* Quantity Controls & Actions */}
+                    <div className="flex items-center justify-between w-full sm:w-auto sm:space-x-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-brand-plum/8">
+                      <div className="flex items-center border border-brand-plum/15 rounded-xl overflow-hidden bg-brand-cream/70">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQtyChange(
+                              item.variantId,
+                              item.quantity,
+                              -1,
+                              isMY ? (item.stockMy ?? 0) : item.stock
+                            )
+                          }
+                          className="p-2.5 text-neutral-600 hover:text-brand-plum hover:bg-brand-gold/35 transition-colors cursor-pointer"
+                          aria-label={market === 'MY' ? 'Reduce quantity' : 'Kurangi jumlah'}
+                        >
+                          <HandDrawnIcon name="minus" className="h-3 w-3" />
+                        </button>
+                        <span className="px-3 text-xs font-sans font-bold text-brand-plum min-w-[30px] text-center select-none">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleQtyChange(
+                              item.variantId,
+                              item.quantity,
+                              1,
+                              isMY ? (item.stockMy ?? 0) : item.stock
+                            )
+                          }
+                          className="p-2.5 text-neutral-600 hover:text-brand-plum hover:bg-brand-gold/35 transition-colors cursor-pointer"
+                          aria-label={market === 'MY' ? 'Increase quantity' : 'Tambah jumlah'}
+                        >
+                          <HandDrawnIcon name="plus" className="h-3 w-3" />
+                        </button>
                       </div>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRemove(item.variantId, item.productName || item.name)
+                        }
+                        className="p-2 text-neutral-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors flex items-center space-x-1 text-xs font-sans cursor-pointer"
+                        aria-label={market === 'MY' ? 'Delete item' : 'Hapus produk'}
+                      >
+                        <HandDrawnIcon name="trash" className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline text-[10px] font-semibold">
+                          {market === 'MY' ? 'Remove' : 'Hapus'}
+                        </span>
+                      </button>
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </div>
 
             {/* Right: Checkout Summary Sidebar (4 cols) */}
@@ -267,11 +289,12 @@ export default function CartPage(): React.JSX.Element {
               className="lg:col-span-4 lg:sticky lg:top-24"
             >
               <Card
+                variant="elevated"
                 bordered={true}
-                className="bg-brand-cream border-brand-plum/10 p-6 md:p-8 space-y-6 shadow-sm hover:shadow-md transition-shadow duration-300 relative overflow-hidden rounded-2xl"
+                className="p-6 md:p-8 space-y-6 relative overflow-hidden rounded-2xl"
               >
                 <div className="card-accent-bar" />
-                <h2 className="text-lg font-serif font-medium tracking-tight text-brand-plum border-b border-brand-plum/10 pb-4">
+                <h2 className="text-lg font-serif font-semibold tracking-tight text-brand-plum border-b border-brand-plum/10 pb-4">
                   {market === 'MY' ? 'Order Summary' : 'Ringkasan Belanja'}
                 </h2>
 
@@ -281,22 +304,20 @@ export default function CartPage(): React.JSX.Element {
                     <span className="text-brand-plum font-semibold">{totalQuantity} pcs</span>
                   </div>
                   <div className="flex justify-between items-baseline">
-                    <span>{market === 'MY' ? 'Base Price' : 'Total Harga (Base)'}</span>
+                    <span>{market === 'MY' ? 'Base Price' : 'Total Harga'}</span>
                     <div className="text-right">
-                      <span>
-                        {isMY ? formatMYR(originalMyr) : formatIDR(originalSubtotal)}
-                      </span>
+                      <span>{isMY ? formatMYR(originalMyr) : formatIDR(originalSubtotal)}</span>
                     </div>
                   </div>
                   {(isMY ? totalDiscountMyr > 0 : totalDiscount > 0) && (
-                    <div className="flex justify-between text-red-600 font-semibold">
+                    <div className="flex justify-between text-brand-sale font-semibold">
                       <span>{market === 'MY' ? 'Total Discount' : 'Total Diskon Produk'}</span>
                       <span>
                         -{isMY ? formatMYR(totalDiscountMyr) : formatIDR(totalDiscount)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between text-xs text-neutral-400 italic pt-1">
+                  <div className="flex justify-between text-[11px] text-neutral-400 italic pt-1">
                     <span>
                       {market === 'MY'
                         ? '* Shipping fees (in RM) calculated at checkout.'
@@ -304,10 +325,10 @@ export default function CartPage(): React.JSX.Element {
                     </span>
                   </div>
 
-                  <div className="flex flex-col border-t border-neutral-200 pt-4">
+                  <div className="flex flex-col border-t border-brand-plum/10 pt-4">
                     <div className="flex justify-between text-sm font-sans font-bold text-brand-plum">
                       <span>Subtotal</span>
-                      <span className="text-base font-bold">
+                      <span className="text-lg font-bold">
                         {isMY ? formatMYR(totalMyr) : formatIDR(subtotal)}
                       </span>
                     </div>
@@ -341,22 +362,25 @@ export default function CartPage(): React.JSX.Element {
                   </div>
                 )}
 
-                <Link href={hasMYCartBlockingIssue ? '/cart' : '/checkout'} className="block w-full pt-2">
+                <Link
+                  href={hasMYCartBlockingIssue ? '/cart' : '/checkout'}
+                  className="block w-full pt-1"
+                >
                   <Button
-                    variant="accent"
+                    variant="cta"
                     size="lg"
                     disabled={hasMYCartBlockingIssue}
                     className="w-full flex items-center justify-center space-x-2 font-bold"
                   >
                     <span>{market === 'MY' ? 'Proceed to Checkout' : 'Lanjut Ke Checkout'}</span>
-                    <HandDrawnIcon name="arrow-right" className="h-3.5 w-3.5" />
+                    <HandDrawnIcon name="arrow-right" className="h-3.5 w-3.5 brightness-0 invert" />
                   </Button>
                 </Link>
 
-                <div className="bg-brand-blue-soft/50 border border-brand-blue-stroke/55 border-l-2 border-l-brand-blue p-4 rounded-xl text-[10px] text-brand-plum/80 leading-relaxed font-sans">
+                <div className="bg-brand-blue-soft/55 border border-brand-blue-stroke/65 border-l-3 border-l-brand-plum p-3.5 rounded-xl text-[10px] text-brand-plum/85 leading-relaxed font-sans">
                   {market === 'MY'
-                    ? 'Complete your order securely. We support Cross-Border DuitNow / Touch \'n Go QR via DOKU.'
-                    : 'Selesaikan pemesanan Anda dengan aman. Kami mendukung pembayaran Transfer Bank otomatis, QRIS, e-Wallet via DOKU.'}
+                    ? "Complete your order securely. We support Cross-Border DuitNow / Touch 'n Go QR via DOKU."
+                    : 'Selesaikan pemesanan Anda dengan aman. Kami mendukung pembayaran Transfer Bank otomatis, QRIS, dan e-Wallet via DOKU.'}
                 </div>
               </Card>
             </motion.div>

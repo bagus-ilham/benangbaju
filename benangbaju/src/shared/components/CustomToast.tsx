@@ -27,7 +27,7 @@ export function CustomToast({
     <div
       className={cn(
         t.visible ? 'animate-enter' : 'animate-leave',
-        'relative max-w-sm w-full bg-brand-cream shadow-[0_20px_40px_-15px_rgba(45,38,64,0.22)] border border-brand-plum/10 rounded-2xl flex pointer-events-auto overflow-hidden'
+        'relative max-w-sm w-full bg-brand-card shadow-[0_20px_40px_-15px_rgba(45,38,64,0.22)] border border-brand-plum/12 rounded-2xl flex pointer-events-auto overflow-hidden'
       )}
     >
       {/* Top pastel accent bar */}

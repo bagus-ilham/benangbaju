@@ -143,9 +143,9 @@ export function KebijakanPrivasiClient(): React.JSX.Element {
             {sections.map((section, idx) => (
               <div
                 key={idx}
-                className="border border-brand-plum/10 p-6 md:p-8 bg-brand-cream space-y-3 rounded-2xl shadow-xs hover:shadow-md transition-all duration-300"
+                className="border border-brand-plum/12 p-6 md:p-8 bg-brand-card space-y-3 rounded-2xl shadow-2xs hover:shadow-md transition-all duration-300"
               >
-                <h2 className="font-serif text-base md:text-lg font-medium text-brand-plum tracking-tight">
+                <h2 className="font-serif text-base md:text-lg font-semibold text-brand-plum tracking-tight">
                   {section.title}
                 </h2>
                 <p className="text-xs md:text-sm text-neutral-600 leading-relaxed font-sans">

@@ -72,7 +72,7 @@ export const ProductCard = React.memo(function ProductCard({
   return (
     <div
       className={cn(
-        'group relative flex flex-col w-full text-left bg-brand-cream transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-10px_rgba(45,38,64,0.10)] rounded-2xl overflow-hidden border border-brand-plum/10 card-stitch-hover',
+        'group relative flex flex-col w-full text-left bg-brand-card shadow-[0_6px_24px_-12px_rgba(45,38,64,0.08)] transition-all duration-500 hover:-translate-y-1.5 hover:shadow-[0_20px_40px_-12px_rgba(45,38,64,0.14)] rounded-2xl overflow-hidden border border-brand-plum/10 card-stitch-hover',
         className
       )}
       onMouseEnter={() => setIsHovered(true)}
@@ -104,7 +104,7 @@ export const ProductCard = React.memo(function ProductCard({
                 fill
                 sizes="(max-w-7xl) 33vw, 50vw"
                 className={cn(
-                  'object-cover transition-opacity duration-700 ease-in-out',
+                  'object-cover transition-all duration-700 ease-out group-hover:scale-[1.03]',
                   !imageLoaded
                     ? 'opacity-0'
                     : displayAltImage && hoverImage !== primaryImage
@@ -122,7 +122,7 @@ export const ProductCard = React.memo(function ProductCard({
                   fill
                   sizes="(max-w-7xl) 33vw, 50vw"
                   className={cn(
-                    'object-cover absolute inset-0 transition-opacity duration-700 ease-in-out',
+                    'object-cover absolute inset-0 transition-all duration-700 ease-out group-hover:scale-[1.03]',
                     displayAltImage ? 'opacity-100' : 'opacity-0'
                   )}
                 />
@@ -160,13 +160,27 @@ export const ProductCard = React.memo(function ProductCard({
             e.stopPropagation()
             toggleWishlist(product.id)
             if (liked) {
-              toast.success(market === 'MY' ? 'Product removed from Wishlist' : 'Produk dihapus dari Wishlist', { icon: '🤍' })
+              toast.success(
+                market === 'MY' ? 'Product removed from Wishlist' : 'Produk dihapus dari Wishlist',
+                { icon: '🤍' }
+              )
             } else {
-              toast.success(market === 'MY' ? 'Product added to Wishlist' : 'Produk disimpan ke Wishlist', { icon: '❤️' })
+              toast.success(
+                market === 'MY' ? 'Product added to Wishlist' : 'Produk disimpan ke Wishlist',
+                { icon: '❤️' }
+              )
             }
           }}
-          className="absolute top-3 right-3 p-1.5 bg-brand-cream/85 hover:bg-brand-cream border border-neutral-100 transition-all rounded-xl duration-300 hover:scale-110 active:scale-90 z-10 shadow-sm"
-          aria-label={liked ? (market === 'MY' ? 'Remove from wishlist' : 'Hapus dari wishlist') : (market === 'MY' ? 'Add to wishlist' : 'Tambah ke wishlist')}
+          className="absolute top-3 right-3 p-2 bg-brand-card/90 hover:bg-white border border-brand-plum/10 transition-all rounded-xl duration-300 hover:scale-110 active:scale-90 z-10 shadow-sm cursor-pointer"
+          aria-label={
+            liked
+              ? market === 'MY'
+                ? 'Remove from wishlist'
+                : 'Hapus dari wishlist'
+              : market === 'MY'
+                ? 'Add to wishlist'
+                : 'Tambah ke wishlist'
+          }
           aria-pressed={liked}
         >
           <motion.div
@@ -188,7 +202,7 @@ export const ProductCard = React.memo(function ProductCard({
 
         {/* Special Out of Stock overlay */}
         {isOutOfStock && (
-          <div className="absolute inset-0 bg-brand-cream/60 flex items-center justify-center pointer-events-none">
+          <div className="absolute inset-0 bg-brand-cream/65 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
             <Badge variant="brand" size="md">
               {market === 'MY' ? 'Sold Out' : 'Habis Terjual'}
             </Badge>
@@ -197,17 +211,17 @@ export const ProductCard = React.memo(function ProductCard({
       </div>
 
       {/* Product Information */}
-      <div className="flex flex-col pt-3.5 pb-4 px-3 space-y-1">
+      <div className="flex flex-col pt-3.5 pb-4 px-3.5 space-y-1 border-t border-brand-plum/6">
         {/* Category Name */}
         {product.categories && (
-          <span className="text-[9px] uppercase tracking-widest font-sans font-semibold text-neutral-600">
+          <span className="text-[9.5px] uppercase tracking-[0.16em] font-sans font-bold text-brand-blue-text">
             {product.categories.name}
           </span>
         )}
 
-        {/* Product Title (Soft Editorial Serif) */}
+        {/* Product Title */}
         <Link href={productUrl} prefetch={true} className="block">
-          <span className="block text-[15px] md:text-base font-serif font-medium text-brand-plum hover:text-brand-blue-text transition-colors truncate">
+          <span className="block text-[14.5px] md:text-[15px] font-sans font-semibold tracking-tight text-brand-plum group-hover:text-brand-blue-text transition-colors truncate">
             {product.name}
           </span>
         </Link>
@@ -215,27 +229,27 @@ export const ProductCard = React.memo(function ProductCard({
         {/* Price Tag */}
         <div className="flex flex-col pt-0.5">
           {isMY && minPriceMyr != null ? (
-            <div className="flex items-center space-x-2">
-              <span className="text-[13px] font-sans font-bold text-brand-plum">
+            <div className="flex items-baseline space-x-2">
+              <span className="text-[13.5px] font-sans font-bold text-brand-plum">
                 {maxPriceMyr != null && minPriceMyr !== maxPriceMyr
                   ? `${formatMYR(minPriceMyr)} - ${formatMYR(maxPriceMyr)}`
                   : formatMYR(minPriceMyr)}
               </span>
               {comparePriceMyr && comparePriceMyr > minPriceMyr && (
-                <span className="text-xs font-sans text-neutral-500 line-through">
+                <span className="text-[11px] font-sans text-neutral-400 line-through">
                   {formatMYR(comparePriceMyr)}
                 </span>
               )}
             </div>
           ) : (
-            <div className="flex items-center space-x-2">
-              <span className="text-[13px] font-sans font-bold text-brand-plum">
+            <div className="flex items-baseline space-x-2">
+              <span className="text-[13.5px] font-sans font-bold text-brand-plum">
                 {minPrice !== maxPrice
                   ? `${formatIDR(minPrice)} - ${formatIDR(maxPrice)}`
                   : formatIDR(minPrice)}
               </span>
               {comparePrice && comparePrice > minPrice && (
-                <span className="text-xs font-sans text-neutral-600 line-through">
+                <span className="text-[11px] font-sans text-neutral-400 line-through">
                   {formatIDR(comparePrice)}
                 </span>
               )}

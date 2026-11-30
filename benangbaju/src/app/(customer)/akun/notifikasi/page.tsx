@@ -95,7 +95,7 @@ export default function NotifikasiPage(): React.JSX.Element {
           />
 
           {/* Notifications Content */}
-          <div className="md:col-span-2 border border-brand-plum/10 p-6 sm:p-8 rounded-3xl bg-brand-cream shadow-xs relative overflow-hidden">
+          <div className="md:col-span-2 border border-brand-plum/12 p-6 sm:p-8 rounded-3xl bg-brand-card shadow-[0_8px_28px_-12px_rgba(45,38,64,0.08)] relative overflow-hidden">
             <div className="card-accent-bar" />
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pb-4 border-b border-brand-plum/10">
               <div className="flex items-center gap-3">

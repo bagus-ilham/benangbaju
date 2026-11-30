@@ -25,7 +25,6 @@ export function NewArrivalsSection({
       ctaClassName="min-w-[200px]"
       sectionClassName="section-texture pt-16 pb-20 md:pt-20 md:pb-24"
       headerClassName="[&_h2]:text-brand-plum"
-      cardWrapperClassName="bg-brand-gold/75 border border-brand-gold-stroke/65 rounded-2xl p-2"
     />
   )
 }
