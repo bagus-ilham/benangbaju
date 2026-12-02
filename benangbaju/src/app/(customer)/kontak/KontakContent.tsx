@@ -1,11 +1,10 @@
-'use client'
-
 import React from 'react'
-import { PageContainer, PageHero, HandDrawnIcon } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function KontakClient(): React.JSX.Element {
-  const market = useMarket()
+export function KontakContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   const whatsappNumber = '6285179747449'

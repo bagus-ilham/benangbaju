@@ -4,30 +4,50 @@
 // Sends transactional emails via Nodemailer SMTP
 // =============================================================
 
-import { corsHeaders } from "../_shared/cors.ts";
+import { getCorsHeaders } from "../_shared/cors.ts";
+import { constantTimeCompare } from "../_shared/doku-signature.ts";
 
 // Deno-compatible SMTP client
 // Using denopkg.com/nicefan/deno-smtp for SMTP support
 import { SmtpClient } from "https://deno.land/x/smtp@v0.7.0/mod.ts";
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function sanitizeEmailSubject(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
 Deno.serve(async (req: Request) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
     // Validate authentication
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
+    const authHeader = (req.headers.get("Authorization") ?? "").trim();
+    if (!authHeader.startsWith("Bearer ")) {
       return new Response(
         JSON.stringify({ success: false, message: "Unauthorized" }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const token = authHeader.replace("Bearer ", "");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const isServiceRole = serviceRoleKey && token === serviceRoleKey;
+    const token = authHeader.slice(7).trim();
+    const serviceRoleKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+    const isServiceRole =
+      Boolean(serviceRoleKey && token) && (await constantTimeCompare(token, serviceRoleKey));
 
     if (!isServiceRole) {
       const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
@@ -46,11 +66,12 @@ Deno.serve(async (req: Request) => {
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, is_active")
         .eq("id", user.id)
         .single();
 
-      if (profile?.role !== "admin") {
+      const role = profile?.role?.toLowerCase();
+      if (profile?.is_active === false || (role !== "admin" && role !== "staff")) {
         return new Response(
           JSON.stringify({ success: false, message: "Forbidden: Akses ditolak" }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -156,15 +177,20 @@ Deno.serve(async (req: Request) => {
         emailSubject = tmpl.subject;
         emailHtml = tmpl.html_body;
 
-        // Replace {{variable}} placeholders
+        // Safely replace {{variable}} placeholders (regex-escaped key + HTML-escaped value + CRLF-safe subject)
         if (data && typeof data === "object") {
           for (const [key, value] of Object.entries(data)) {
-            const regex = new RegExp(`{{${key}}}`, "g");
-            emailSubject = emailSubject.replace(regex, String(value));
-            emailHtml = emailHtml.replace(regex, String(value));
+            const safeKey = escapeRegExp(String(key));
+            const regex = new RegExp(`\\{\\{${safeKey}\\}\\}`, "g");
+            emailSubject = emailSubject.replace(regex, sanitizeEmailSubject(String(value ?? "")));
+            emailHtml = emailHtml.replace(regex, escapeHtml(value));
           }
         }
       }
+    }
+
+    if (typeof emailSubject === "string") {
+      emailSubject = sanitizeEmailSubject(emailSubject);
     }
 
     if (!emailSubject || !emailHtml) {

@@ -21,7 +21,8 @@ export default function AdminError({
           System Error (Admin)
         </h1>
         <p className="text-xs text-neutral-500 leading-relaxed">
-          Terjadi kesalahan internal saat memuat data di Admin Panel. Tim IT telah dinotifikasi.
+          Terjadi kesalahan internal saat memuat data di Admin Panel. Catat ID error di bawah ini
+          untuk pengecekan log server, lalu coba muat ulang halaman.
         </p>
         {error.digest && (
           <p className="text-[10px] text-neutral-400 bg-neutral-50 p-2 border border-neutral-100 font-mono select-all">

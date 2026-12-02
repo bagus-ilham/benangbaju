@@ -209,15 +209,18 @@ serve(async (req: Request) => {
         : { reconcile_check: dokuData };
 
       if (transactionStatus === "SUCCESS") {
-        // Verify paid amount matches order total
-        const dokuAmount = dokuData?.order?.amount != null ? Number(dokuData.order.amount) : null;
+        // Fail-closed: require valid numeric amount matching order total
+        const dokuAmount =
+          dokuData?.order?.amount !== null && dokuData?.order?.amount !== undefined
+            ? Number(dokuData.order.amount)
+            : null;
         if (
-          dokuAmount !== null &&
-          !isNaN(dokuAmount) &&
+          dokuAmount === null ||
+          !Number.isFinite(dokuAmount) ||
           Math.abs(dokuAmount - Number(order.total_amount)) > 1
         ) {
           console.error(
-            `RECONCILE AMOUNT MISMATCH for ${order.order_number}: expected ${order.total_amount}, got ${dokuAmount}`
+            `RECONCILE AMOUNT MISMATCH for ${order.order_number}: expected ${order.total_amount}, got ${String(dokuAmount)}`
           );
           summary.skipped_errors += 1;
           summary.details.push({
@@ -230,44 +233,29 @@ serve(async (req: Request) => {
 
         const paidAt = extractDokuPaidAt(dokuData);
 
-        await supabase
-          .from("payments")
-          .update({
-            status: "success",
-            paid_at: payment.paid_at || paidAt,
-            gateway_response: mergedGatewayResponse,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", payment.id);
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc("apply_payment_sync_result", {
+          p_order_number: order.order_number,
+          p_transaction_status: "SUCCESS",
+          p_doku_order_status: dokuOrderStatus,
+          p_paid_amount: dokuAmount,
+          p_paid_at: paidAt,
+          p_raw_payload: dokuData,
+          p_source: "RECONCILE",
+          p_request_id: null,
+        });
 
-        // Atomic guard: only update if still pending_payment
-        const { data: updatedOrder } = await supabase
-          .from("orders")
-          .update({ status: "processing", updated_at: new Date().toISOString() })
-          .eq("id", order.id)
-          .eq("status", "pending_payment")
-          .select("id")
-          .maybeSingle();
-
-        if (updatedOrder) {
-          const rawShipping = order.order_shipping;
-          const shipping = Array.isArray(rawShipping) ? rawShipping[0] : rawShipping;
-          const isMalaysia = shipping?.country_code === "MY";
-
-          await supabase.from("notifications").insert({
-            user_id: order.user_id,
-            type: "payment_success",
-            title: isMalaysia ? "Payment Successful!" : "Pembayaran Berhasil!",
-            message: isMalaysia
-              ? `Payment for order #${order.order_number} has been verified. Your order is now being prepared for international dispatch.`
-              : `Pembayaran untuk pesanan ${order.order_number} berhasil diverifikasi. Pesanan Anda sedang diproses.`,
-            data: {
-              order_id: order.id,
-              order_number: order.order_number,
-              country_code: shipping?.country_code || "ID",
-            },
+        if (rpcErr || !rpcRes?.success) {
+          console.error(`RECONCILE RPC ERROR for ${order.order_number}:`, rpcErr || rpcRes);
+          summary.skipped_errors += 1;
+          summary.details.push({
+            order_number: order.order_number,
+            action: "skipped_rpc_error",
+            doku_status: transactionStatus,
           });
+          continue;
+        }
 
+        if (rpcRes.should_generate_invoice) {
           try {
             await supabase.functions.invoke("generate-invoice", {
               body: { order_number: order.order_number },
@@ -277,17 +265,10 @@ serve(async (req: Request) => {
           }
         }
 
-        await supabase.from("payment_logs").insert({
-          gateway_order_id: order.order_number,
-          event_type: "RECONCILE_SUCCESS",
-          raw_payload: dokuData,
-          payment_id: payment.id,
-        });
-
         summary.marked_paid += 1;
         summary.details.push({
           order_number: order.order_number,
-          action: "marked_paid",
+          action: rpcRes.is_anomaly ? "logged_late_success_on_cancelled" : "marked_paid",
           doku_status: transactionStatus,
         });
       } else if (
@@ -296,28 +277,27 @@ serve(async (req: Request) => {
         dokuOrderStatus === "ORDER_EXPIRED"
       ) {
         const isFailed = transactionStatus === "FAILED";
-        await supabase
-          .from("payments")
-          .update({
-            status: isFailed ? "failed" : "expired",
-            gateway_response: mergedGatewayResponse,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", payment.id);
-
-        await supabase.rpc("cancel_order", {
-          p_order_id: order.id,
-          p_cancel_reason: isFailed
-            ? "Otomatis dibatalkan - pembayaran gagal di DOKU"
-            : "Otomatis dibatalkan - sesi pembayaran kedaluwarsa di DOKU",
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc("apply_payment_sync_result", {
+          p_order_number: order.order_number,
+          p_transaction_status: transactionStatus,
+          p_doku_order_status: dokuOrderStatus,
+          p_paid_amount: null,
+          p_paid_at: null,
+          p_raw_payload: dokuData,
+          p_source: "RECONCILE",
+          p_request_id: null,
         });
 
-        await supabase.from("payment_logs").insert({
-          gateway_order_id: order.order_number,
-          event_type: isFailed ? "RECONCILE_FAILED" : "RECONCILE_EXPIRED",
-          raw_payload: dokuData,
-          payment_id: payment.id,
-        });
+        if (rpcErr || !rpcRes?.success) {
+          console.error(`RECONCILE CANCEL RPC ERROR for ${order.order_number}:`, rpcErr || rpcRes);
+          summary.skipped_errors += 1;
+          summary.details.push({
+            order_number: order.order_number,
+            action: "skipped_rpc_error",
+            doku_status: transactionStatus,
+          });
+          continue;
+        }
 
         if (isFailed) summary.cancelled_failed += 1;
         else summary.cancelled_expired += 1;
@@ -344,12 +324,15 @@ serve(async (req: Request) => {
             "Otomatis dibatalkan - melewati batas waktu pembayaran (90 menit, terkonfirmasi belum dibayar di DOKU)",
         });
 
-        await supabase.from("payment_logs").insert({
-          gateway_order_id: order.order_number,
-          event_type: "RECONCILE_TIMEOUT_EXPIRED",
-          raw_payload: dokuData,
-          payment_id: payment.id,
-        });
+        await supabase.from("payment_logs").upsert(
+          {
+            gateway_order_id: order.order_number,
+            event_type: "RECONCILE_TIMEOUT_EXPIRED",
+            raw_payload: dokuData,
+            payment_id: payment.id,
+          },
+          { onConflict: "gateway_order_id,event_type", ignoreDuplicates: true }
+        );
 
         summary.cancelled_expired += 1;
         summary.details.push({

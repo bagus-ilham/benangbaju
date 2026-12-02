@@ -11,7 +11,6 @@ import { useMarket } from '@/shared/stores/marketStore'
 import { safeLogError } from '@/lib/logger'
 import { getProductsAction } from '@/modules/products/actions'
 import { type ProductListItem } from '@/modules/products/types'
-import { createBrowserClient } from '@/lib/supabase/client'
 import { useFocusTrap } from '@/shared/hooks/useFocusTrap'
 import { getProxiedImageUrl } from '@/lib/getImageUrl'
 
@@ -25,7 +24,6 @@ const POPULAR_TAGS_MY = ['Blouse', 'Skirt', 'Shirt', 'Outerwear', 'Pants']
 
 export function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
   const router = useRouter()
-  const [supabase] = useState(() => createBrowserClient())
   const market = useMarket()
   const isMY = market === 'MY'
 
@@ -94,7 +92,7 @@ export function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
       clearTimeout(startTimer)
       clearTimeout(delayDebounceFn)
     }
-  }, [searchQuery, isOpen, supabase, market])
+  }, [searchQuery, isOpen, market])
 
   const saveRecentSearch = (query: string) => {
     try {
@@ -269,9 +267,12 @@ export function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
                     </span>
                     {isSearchingInstant && (
                       <div className="flex items-center space-x-1.5 text-brand-plum">
-                        <img
+                        <Image
                           src="/image/svg/logo/logo-jarum-benang.svg"
                           alt=""
+                          width={14}
+                          height={14}
+                          unoptimized
                           className="h-3.5 w-3.5 animate-[spin_3s_linear_infinite] object-contain shrink-0"
                           aria-hidden="true"
                         />

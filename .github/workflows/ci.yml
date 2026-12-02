@@ -13,13 +13,19 @@ jobs:
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: dummy-anon-key-for-ci
-      NEXT_PUBLIC_MIDTRANS_CLIENT_KEY: Mid-client-dummy
-      NEXT_PUBLIC_MIDTRANS_SNAP_URL: https://app.sandbox.midtrans.com/snap/snap.js
+      NEXT_PUBLIC_DOKU_CHECKOUT_JS_URL: https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       NEXT_PUBLIC_BASE_URL: http://localhost:3000
-      MIDTRANS_SERVER_KEY: dummy-server-key-for-ci
+      DOKU_CLIENT_ID: BRN-dummy-client-id-for-ci
+      DOKU_SECRET_KEY: SK-dummy-secret-key-for-ci
+      DOKU_API_URL: https://api-sandbox.doku.com
+      DOKU_ENVIRONMENT: sandbox
       SUPABASE_SERVICE_ROLE_KEY: dummy-service-role-key-for-ci
       ERP_API_KEY: dummy-erp-key-for-ci
+      R2_ENDPOINT: https://example.r2.cloudflarestorage.com
+      R2_ACCESS_KEY_ID: dummy-r2-access-key
+      R2_SECRET_ACCESS_KEY: dummy-r2-secret-key
+      R2_BUCKET_NAME: benangbaju-assets
 
     steps:
     - uses: actions/checkout@v4
@@ -34,6 +40,10 @@ jobs:
     - name: Install dependencies
       working-directory: ./benangbaju
       run: npm ci
+
+    - name: Typecheck
+      working-directory: ./benangbaju
+      run: npm run typecheck
       
     - name: Lint
       working-directory: ./benangbaju

@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server'
 import { productService } from '@/modules/products/product.service'
 import { safeLogError } from '@/lib/logger'
 import { ApiErrorCode } from '@/lib/api-errors'
+import { clampInt } from '@/lib/utils/validation'
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
-  const page = parseInt(searchParams.get('page') || '1', 10)
-  const limit = parseInt(searchParams.get('limit') || '20', 10)
+  const page = clampInt(searchParams.get('page'), 1, 1, 1000)
+  const limit = clampInt(searchParams.get('limit'), 20, 1, 100)
   const rawSortBy = searchParams.get('sortBy') || 'newest'
   const validSortBy = ['newest', 'featured', 'price-low', 'price-high', 'popular']
   const sortBy = (validSortBy.includes(rawSortBy) ? rawSortBy : 'newest') as

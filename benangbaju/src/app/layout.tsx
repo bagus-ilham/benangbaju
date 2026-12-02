@@ -54,6 +54,9 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>): React.JSX.Element {
+  const gaId = process.env.NEXT_PUBLIC_GA_ID || process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
+  const gtmId = process.env.NEXT_PUBLIC_GTM_ID || process.env.NEXT_PUBLIC_GTM_CONTAINER_ID
+
   return (
     <html
       lang="id"
@@ -68,12 +71,8 @@ export default function RootLayout({
           {children}
           <Analytics />
           <SpeedInsights />
-          {process.env.NEXT_PUBLIC_GA_ID && (
-            <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} />
-          )}
-          {process.env.NEXT_PUBLIC_GTM_ID && (
-            <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
-          )}
+          {gaId && <GoogleAnalytics gaId={gaId} />}
+          {gtmId && <GoogleTagManager gtmId={gtmId} />}
         </Providers>
       </body>
     </html>

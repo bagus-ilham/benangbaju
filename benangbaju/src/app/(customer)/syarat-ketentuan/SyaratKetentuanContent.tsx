@@ -1,11 +1,9 @@
-'use client'
-
 import React from 'react'
-import { PageHero, PageContainer } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function SyaratKetentuanClient(): React.JSX.Element {
-  const market = useMarket()
+export function SyaratKetentuanContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   const sections = isMY
@@ -153,4 +151,3 @@ export function SyaratKetentuanClient(): React.JSX.Element {
     </div>
   )
 }
-

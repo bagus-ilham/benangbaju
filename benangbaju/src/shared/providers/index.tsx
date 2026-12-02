@@ -1,14 +1,24 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect } from 'react'
 import { QueryProvider } from './QueryProvider'
 import { SupabaseProvider } from './SupabaseProvider'
 import { Toaster } from 'react-hot-toast'
+import { useMarket } from '@/shared/stores/marketStore'
+
+function HtmlLangSync() {
+  const market = useMarket()
+  useEffect(() => {
+    document.documentElement.lang = market === 'MY' ? 'en' : 'id'
+  }, [market])
+  return null
+}
 
 export function Providers({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
     <QueryProvider>
       <SupabaseProvider>
+        <HtmlLangSync />
         {children}
         <Toaster
           position="top-right"

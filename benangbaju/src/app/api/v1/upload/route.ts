@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { createServerClient } from '@/lib/supabase/server'
 import { CDN_BASE_URL } from '@/lib/constants'
+import { adminLogRepository } from '@/modules/admin-logs/admin-log.repository'
+import { safeLogError } from '@/lib/logger'
 
 const r2Client = new S3Client({
   region: 'auto',
@@ -60,8 +62,11 @@ function hasValidImageMagicBytes(buffer: Buffer, mimeType: string): boolean {
         buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
         buffer.subarray(8, 12).toString('ascii') === 'WEBP'
       )
-    case 'image/avif':
-      return buffer.subarray(4, 8).toString('ascii') === 'ftyp'
+    case 'image/avif': {
+      const boxType = buffer.subarray(4, 8).toString('ascii')
+      const majorBrand = buffer.subarray(8, 12).toString('ascii')
+      return boxType === 'ftyp' && (majorBrand === 'avif' || majorBrand === 'avis' || majorBrand === 'mif1')
+    }
     default:
       return false
   }
@@ -167,7 +172,14 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const { url } = await request.json()
+  let url: unknown
+  try {
+    const body = await request.json()
+    url = body?.url
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 })
+  }
+
   if (typeof url !== 'string' || !url.startsWith(`${CDN_BASE_URL}/`)) {
     return NextResponse.json({ error: 'Invalid CDN URL' }, { status: 400 })
   }
@@ -185,8 +197,15 @@ export async function DELETE(request: NextRequest) {
         Key: key,
       })
     )
+    await adminLogRepository.insertAdminActivityLog(
+      supabase,
+      'delete',
+      'r2_asset',
+      key,
+      `Deleted R2 asset ${key}`
+    )
   } catch (err) {
-    console.error('R2 delete error:', err)
+    safeLogError('R2 delete error:', err)
     // Don't throw — best effort cleanup
   }
 

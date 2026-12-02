@@ -1,6 +1,8 @@
 'use server'
 
 import { requireAdmin } from '@/lib/auth-guard'
+import { safeLogError } from '@/lib/logger'
+import { clampInt } from '@/lib/utils/validation'
 
 interface TranslateProductContentInput {
   shortDescription?: string | null
@@ -66,18 +68,19 @@ Do not wrap in markdown quotes or code fences outside the JSON. Return only the 
       careGuide: care,
     })
 
-    const candidateModels = ['gemini-3.1-flash-lite', 'gemini-3.8-flash']
+    const candidateModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
     let response: Response | null = null
     let lastErrText = ''
 
     for (const modelName of candidateModels) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`
 
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
           },
           body: JSON.stringify({
             contents: [
@@ -142,10 +145,10 @@ Do not wrap in markdown quotes or code fences outside the JSON. Return only the 
       },
     }
   } catch (err: unknown) {
-    console.error('Error in translateProductContentAction:', err)
+    safeLogError('Error in translateProductContentAction:', err)
     return {
       success: false,
-      error: err instanceof Error ? err.message : 'Terjadi kesalahan saat menerjemahkan.',
+      error: 'Terjadi kesalahan saat menerjemahkan konten produk.',
     }
   }
 }
@@ -157,6 +160,7 @@ export async function bulkTranslateEmptyProductsAction(batchSize = 5): Promise<{
 }> {
   try {
     await requireAdmin()
+    const safeBatchSize = clampInt(batchSize, 5, 1, 20)
 
     const { createServerClient } = await import('@/lib/supabase/server')
     const supabase = await createServerClient()
@@ -165,7 +169,9 @@ export async function bulkTranslateEmptyProductsAction(batchSize = 5): Promise<{
       .from('products')
       .select('id, name, short_description, description, care_guide, short_description_en, description_en, care_guide_en')
       .eq('is_active', true)
+      .or('short_description_en.is.null,description_en.is.null,care_guide_en.is.null')
       .order('created_at', { ascending: false })
+      .limit(safeBatchSize * 4)
 
     if (fetchErr) throw fetchErr
 
@@ -183,7 +189,7 @@ export async function bulkTranslateEmptyProductsAction(batchSize = 5): Promise<{
       }
     }
 
-    const batch = needsTranslation.slice(0, batchSize)
+    const batch = needsTranslation.slice(0, safeBatchSize)
     let translatedCount = 0
 
     for (const prod of batch) {
@@ -231,10 +237,10 @@ export async function bulkTranslateEmptyProductsAction(batchSize = 5): Promise<{
       },
     }
   } catch (err: unknown) {
-    console.error('Error in bulkTranslateEmptyProductsAction:', err)
+    safeLogError('Error in bulkTranslateEmptyProductsAction:', err)
     return {
       success: false,
-      error: err instanceof Error ? err.message : 'Gagal menjalankan bulk translate.',
+      error: 'Gagal menjalankan bulk translate.',
     }
   }
 }

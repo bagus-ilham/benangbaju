@@ -3,6 +3,7 @@ import { ApiListResponse, ApiResponse, ok, fail, paginated } from '@/lib/api-res
 import { ApiErrorCode } from '@/lib/api-errors'
 import type { Voucher, VoucherValidationResult } from './types'
 import { safeLogError } from '@/lib/logger'
+import { validateAdminVoucherInput } from '@/lib/utils/validation'
 
 export class VoucherService {
   async validateVoucher(
@@ -11,8 +12,17 @@ export class VoucherService {
     userId: string,
     countryCode = 'ID'
   ): Promise<ApiResponse<VoucherValidationResult>> {
+    const cleanCode = typeof code === 'string' ? code.trim() : ''
+    if (cleanCode.length === 0 || cleanCode.length > 64) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, 'Kode voucher tidak valid')
+    }
+    if (typeof subtotal !== 'number' || !Number.isFinite(subtotal) || subtotal < 0) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, 'Subtotal pesanan tidak valid')
+    }
+    const safeCountry = countryCode === 'MY' ? 'MY' : 'ID'
+
     try {
-      const result = await voucherRepository.validateVoucher(code, subtotal, userId, countryCode)
+      const result = await voucherRepository.validateVoucher(cleanCode, subtotal, userId, safeCountry)
       return ok(result)
     } catch (error: any) {
       safeLogError('Error in VoucherService.validateVoucher:', error)
@@ -46,8 +56,9 @@ export class VoucherService {
     starts_at: string
     expires_at: string
   }): Promise<ApiResponse<Voucher>> {
-    if (new Date(voucherData.starts_at) >= new Date(voucherData.expires_at)) {
-      return fail(ApiErrorCode.VALIDATION_ERROR, 'Tanggal mulai harus sebelum tanggal berakhir')
+    const check = validateAdminVoucherInput(voucherData as unknown as Record<string, unknown>)
+    if (!check.valid) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, check.error || 'Data voucher tidak valid')
     }
 
     try {
@@ -78,8 +89,9 @@ export class VoucherService {
       expires_at: string
     }
   ): Promise<ApiResponse<Voucher>> {
-    if (new Date(voucherData.starts_at) >= new Date(voucherData.expires_at)) {
-      return fail(ApiErrorCode.VALIDATION_ERROR, 'Tanggal mulai harus sebelum tanggal berakhir')
+    const check = validateAdminVoucherInput(voucherData as unknown as Record<string, unknown>)
+    if (!check.valid) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, check.error || 'Data voucher tidak valid')
     }
 
     try {

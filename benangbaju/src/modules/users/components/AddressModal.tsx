@@ -148,15 +148,15 @@ export function AddressModal({
           userId,
           address: addressData,
         })
-        toast.success('Alamat berhasil diperbarui')
+        toast.success(isMY ? 'Address updated successfully' : 'Alamat berhasil diperbarui')
       } else {
         await addAddressMutation.mutateAsync(addressData)
-        toast.success('Alamat berhasil ditambahkan')
+        toast.success(isMY ? 'Address added successfully' : 'Alamat berhasil ditambahkan')
       }
       onClose()
     } catch (err) {
       console.error(err)
-      toast.error('Gagal menyimpan alamat')
+      toast.error(isMY ? 'Failed to save address' : 'Gagal menyimpan alamat')
     }
   }
 
@@ -276,7 +276,13 @@ export function AddressModal({
                     : 'Nomor Telepon Penerima (Indonesia)*'
               }
               placeholder={
-                countryCode === 'MY' ? 'cth: +60123456789 atau 012-3456789' : 'cth: 08123456789'
+                countryCode === 'MY'
+                  ? isMY
+                    ? 'e.g. +60123456789 or 012-3456789'
+                    : 'cth: +60123456789 atau 012-3456789'
+                  : isMY
+                    ? 'e.g. 08123456789'
+                    : 'cth: 08123456789'
               }
               helperText={
                 countryCode === 'MY'
@@ -349,7 +355,13 @@ export function AddressModal({
                       : 'Kota/Kabupaten*'
                 }
                 placeholder={
-                  countryCode === 'MY' ? 'cth: Shah Alam / Petaling Jaya' : 'cth: Jakarta Barat'
+                  countryCode === 'MY'
+                    ? isMY
+                      ? 'e.g. Shah Alam / Petaling Jaya'
+                      : 'cth: Shah Alam / Petaling Jaya'
+                    : isMY
+                      ? 'e.g. Jakarta Barat'
+                      : 'cth: Jakarta Barat'
                 }
                 error={errors.city_name?.message}
               />
@@ -365,8 +377,8 @@ export function AddressModal({
                   onChange={field.onChange}
                   onBlur={field.onBlur}
                   name={field.name}
-                  label="Kecamatan*"
-                  placeholder="cth: Kebayoran Baru"
+                  label={isMY ? 'District (Kecamatan)*' : 'Kecamatan*'}
+                  placeholder={isMY ? 'e.g. Kebayoran Baru' : 'cth: Kebayoran Baru'}
                   error={errors.district_name?.message}
                 />
               )}
@@ -390,7 +402,15 @@ export function AddressModal({
                     ? 'Postal Code (5 digits)*'
                     : 'Kode Pos (5 digit)*'
               }
-              placeholder={countryCode === 'MY' ? 'cth: 50450' : 'cth: 12110'}
+              placeholder={
+                countryCode === 'MY'
+                  ? isMY
+                    ? 'e.g. 50450'
+                    : 'cth: 50450'
+                  : isMY
+                    ? 'e.g. 12110'
+                    : 'cth: 12110'
+              }
               helperText={
                 countryCode === 'MY'
                   ? isMY
@@ -420,8 +440,12 @@ export function AddressModal({
               }
               placeholder={
                 countryCode === 'MY'
-                  ? 'cth: No. 15 Jalan SS 2/55, Taman Bahagia...'
-                  : 'Tulis alamat detail...'
+                  ? isMY
+                    ? 'e.g. No. 15 Jalan SS 2/55, Taman Bahagia...'
+                    : 'cth: No. 15 Jalan SS 2/55, Taman Bahagia...'
+                  : isMY
+                    ? 'Enter your full street address...'
+                    : 'Tulis alamat detail...'
               }
               helperText={
                 countryCode === 'MY'

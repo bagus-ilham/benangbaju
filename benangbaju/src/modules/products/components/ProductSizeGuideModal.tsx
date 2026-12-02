@@ -1,9 +1,11 @@
 'use client'
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import { HandDrawnIcon } from '@/shared/components'
 import { formatProductDescription, cn } from '@/lib/utils'
+import { getProxiedImageUrl } from '@/lib/getImageUrl'
 import { useMarket } from '@/shared/stores/marketStore'
 
 interface ProductSizeGuideModalProps {
@@ -122,10 +124,13 @@ export function ProductSizeGuideModal({
               {activeGuide ? (
                 activeGuide.trim().startsWith('http') ? (
                   <div className="w-full overflow-hidden border border-neutral-100 bg-neutral-50 p-2 flex justify-center rounded-xl">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={activeGuide.trim()}
+                    <Image
+                      src={getProxiedImageUrl(activeGuide.trim())}
                       alt={`Panduan Ukuran (${unit})`}
+                      width={800}
+                      height={800}
+                      unoptimized
+                      loading="lazy"
                       className="w-full max-w-full h-auto object-contain"
                     />
                   </div>

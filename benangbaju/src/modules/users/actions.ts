@@ -1,9 +1,48 @@
 'use server'
 
-import { requireAdmin, requireSuperAdmin } from '@/lib/auth-guard'
+import { requireAdmin, requireAuth, requireSuperAdmin } from '@/lib/auth-guard'
 import { adminCustomerService } from './adminCustomer.service'
 import { adminStaffService } from './adminStaff.service'
 import { CreateStaffPayload } from './types'
+import { ok, fail } from '@/lib/api-response'
+import { ApiErrorCode } from '@/lib/api-errors'
+import { safeLogError } from '@/lib/logger'
+
+export async function updateOwnProfileAction(input: { name: string; phone?: string }) {
+  const { user, supabase } = await requireAuth()
+
+  const cleanName = typeof input?.name === 'string' ? input.name.trim() : ''
+  const cleanPhone = typeof input?.phone === 'string' ? input.phone.trim() : ''
+
+  if (!cleanName || cleanName.length > 120) {
+    return fail(
+      ApiErrorCode.VALIDATION_ERROR,
+      'Nama lengkap wajib diisi (maksimal 120 karakter)'
+    )
+  }
+  if (cleanPhone.length > 30) {
+    return fail(ApiErrorCode.VALIDATION_ERROR, 'Nomor telepon terlalu panjang')
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        name: cleanName,
+        phone: cleanPhone || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id)
+      .select('id, name, phone, avatar_url, role, is_active, created_at, updated_at')
+      .single()
+
+    if (error) throw error
+    return ok(data)
+  } catch (err) {
+    safeLogError('updateOwnProfileAction failed', err)
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal memperbarui profil')
+  }
+}
 
 export async function getAdminCustomersAction(page = 1, limit = 20) {
   await requireAdmin()

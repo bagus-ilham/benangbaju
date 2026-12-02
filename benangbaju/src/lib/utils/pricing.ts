@@ -153,3 +153,133 @@ export function getDisplayPrice(
   }
 }
 
+export interface PaymentFeeLike {
+  fee_type: 'flat' | 'percentage' | 'flat_and_percentage' | string
+  fee_flat?: number | null
+  fee_percentage?: number | null
+}
+
+/**
+ * Converts a Ringgit amount to exact integer sen to avoid binary floating-point rounding drift.
+ */
+export function toSen(amountMyr: number): number {
+  if (!Number.isFinite(amountMyr) || amountMyr <= 0) return 0
+  return Math.round(amountMyr * 100)
+}
+
+/**
+ * Converts integer sen back to a 2-decimal Ringgit number.
+ */
+export function fromSen(sen: number): number {
+  if (!Number.isFinite(sen) || sen <= 0) return 0
+  return Math.round(sen) / 100
+}
+
+/**
+ * Converts a MYR amount to settled IDR using integer sen arithmetic matching PostgreSQL ROUND(myr * rate).
+ */
+export function convertMyrToIdrSettled(amountMyr: number, exchangeRate: number): number {
+  const safeRate = Number.isFinite(exchangeRate) && exchangeRate > 0 ? exchangeRate : DEFAULT_MYR_EXCHANGE_RATE
+  return Math.round((toSen(amountMyr) * safeRate) / 100)
+}
+
+/**
+ * Calculates channel payment fee in IDR (flat, percentage, or flat_and_percentage).
+ */
+export function calculateChannelFeeIdr(
+  config: PaymentFeeLike | null | undefined,
+  baseAmountIdr: number
+): number {
+  if (!config || !Number.isFinite(baseAmountIdr) || baseAmountIdr <= 0) return 0
+  const feeFlat = Number(config.fee_flat) || 0
+  const feePct = Number(config.fee_percentage) || 0
+
+  let fee = 0
+  if (config.fee_type === 'flat') {
+    fee = feeFlat
+  } else if (config.fee_type === 'percentage') {
+    fee = Math.round(baseAmountIdr * (feePct / 100))
+  } else if (config.fee_type === 'flat_and_percentage') {
+    fee = feeFlat + Math.round(baseAmountIdr * (feePct / 100))
+  }
+  return Math.max(0, fee)
+}
+
+/**
+ * Calculates channel payment fee in native MYR using integer sen rounding.
+ */
+export function calculateChannelFeeMyr(
+  config: PaymentFeeLike | null | undefined,
+  baseAmountMyr: number,
+  exchangeRate = DEFAULT_MYR_EXCHANGE_RATE
+): number {
+  if (!config || !Number.isFinite(baseAmountMyr) || baseAmountMyr <= 0) return 0
+  const safeRate = Number.isFinite(exchangeRate) && exchangeRate > 0 ? exchangeRate : DEFAULT_MYR_EXCHANGE_RATE
+  const feeFlat = Number(config.fee_flat) || 0
+  const feePct = Number(config.fee_percentage) || 0
+  const baseSen = toSen(baseAmountMyr)
+
+  let feeSen = 0
+  if (config.fee_type === 'flat') {
+    feeSen = Math.round((feeFlat * 100) / safeRate)
+  } else if (config.fee_type === 'percentage') {
+    feeSen = Math.round((baseSen * feePct) / 100)
+  } else if (config.fee_type === 'flat_and_percentage') {
+    feeSen = Math.round((feeFlat * 100) / safeRate + (baseSen * feePct) / 100)
+  }
+  return fromSen(Math.max(0, feeSen))
+}
+
+/**
+ * Computes Malaysia order IDR settlement totals identically to SQL `create_order` RPC:
+ * each item's unit price is converted to IDR and multiplied by quantity, then shipping,
+ * fee, and discount are converted per-component and summed.
+ */
+export function calculateMyOrderIdrSettlement(params: {
+  items: Array<{ unitPriceMyr: number; quantity: number }>
+  shippingCostMyr: number
+  discountAmountMyr: number
+  paymentFeeMyr: number
+  exchangeRate: number
+}): {
+  subtotalMyr: number
+  totalMyr: number
+  subtotalIdr: number
+  shippingIdr: number
+  discountIdr: number
+  paymentFeeIdr: number
+  totalIdr: number
+} {
+  const { items, shippingCostMyr, discountAmountMyr, paymentFeeMyr, exchangeRate } = params
+  let subtotalSen = 0
+  let subtotalIdr = 0
+
+  for (const item of items) {
+    const qty = Math.max(0, Math.trunc(item.quantity || 0))
+    const unitSen = toSen(item.unitPriceMyr)
+    subtotalSen += unitSen * qty
+    const unitIdr = convertMyrToIdrSettled(fromSen(unitSen), exchangeRate)
+    subtotalIdr += unitIdr * qty
+  }
+
+  const shippingSen = toSen(shippingCostMyr)
+  const discountSen = toSen(discountAmountMyr)
+  const feeSen = toSen(paymentFeeMyr)
+  const totalSen = Math.max(0, subtotalSen + shippingSen + feeSen - discountSen)
+
+  const shippingIdr = convertMyrToIdrSettled(fromSen(shippingSen), exchangeRate)
+  const discountIdr = convertMyrToIdrSettled(fromSen(discountSen), exchangeRate)
+  const paymentFeeIdr = convertMyrToIdrSettled(fromSen(feeSen), exchangeRate)
+  const totalIdr = Math.max(0, subtotalIdr + shippingIdr + paymentFeeIdr - discountIdr)
+
+  return {
+    subtotalMyr: fromSen(subtotalSen),
+    totalMyr: fromSen(totalSen),
+    subtotalIdr,
+    shippingIdr,
+    discountIdr,
+    paymentFeeIdr,
+    totalIdr,
+  }
+}
+

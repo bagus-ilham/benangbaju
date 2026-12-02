@@ -2,10 +2,30 @@
 
 import { voucherService } from './voucher.service'
 import { requireAdmin, requireAuth } from '@/lib/auth-guard'
+import { enforceServerRateLimit } from '@/lib/rate-limit'
+import { fail } from '@/lib/api-response'
+import { ApiErrorCode } from '@/lib/api-errors'
 
 // Public / Auth Actions
 export async function validateVoucherAction(code: string, subtotal: number, countryCode = 'ID') {
   const { user } = await requireAuth()
+
+  const allowed = await enforceServerRateLimit({
+    key: `user:${user.id}`,
+    route: 'voucher_validate',
+    maxRequests: 10,
+    windowSec: 60,
+    failClosed: true,
+  })
+  if (!allowed) {
+    return fail(
+      ApiErrorCode.VALIDATION_ERROR,
+      countryCode === 'MY'
+        ? 'Too many voucher attempts. Please wait a minute and try again.'
+        : 'Terlalu banyak percobaan kode voucher. Silakan tunggu 1 menit.'
+    )
+  }
+
   return voucherService.validateVoucher(code, subtotal, user.id, countryCode)
 }
 

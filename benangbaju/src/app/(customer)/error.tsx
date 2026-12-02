@@ -4,6 +4,7 @@ import React, { useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Button } from '@/shared/components/Button'
 import { SmartLink as Link, HandDrawnIcon } from '@/shared/components'
+import { useMarket } from '@/shared/stores/marketStore'
 
 export default function CustomerError({
   error,
@@ -12,6 +13,9 @@ export default function CustomerError({
   error: Error & { digest?: string }
   reset: () => void
 }): React.JSX.Element {
+  const market = useMarket()
+  const isMY = market === 'MY'
+
   useEffect(() => {
     console.error('Customer section error:', error.digest || 'unknown')
   }, [error])
@@ -44,14 +48,15 @@ export default function CustomerError({
 
         <div className="space-y-2.5">
           <span className="inline-block text-base font-accent font-bold text-brand-blue-text leading-none">
-            Oops, sebentar ya
+            {isMY ? 'Oops, hang on' : 'Oops, sebentar ya'}
           </span>
           <h1 className="text-2xl md:text-3xl font-display font-semibold tracking-tight text-brand-plum">
-            Terjadi Gangguan pada Halaman
+            {isMY ? 'Page Load Error' : 'Terjadi Gangguan pada Halaman'}
           </h1>
           <p className="text-xs md:text-sm text-neutral-600 leading-relaxed max-w-xs mx-auto">
-            Gagal memuat halaman belanja. Silakan coba memuat ulang halaman atau kembali ke katalog
-            produk.
+            {isMY
+              ? 'We could not load this shopping page right now. Please try reloading or return to the catalog.'
+              : 'Gagal memuat halaman belanja. Silakan coba memuat ulang halaman atau kembali ke katalog produk.'}
           </p>
         </div>
 
@@ -59,11 +64,11 @@ export default function CustomerError({
 
         <div className="flex justify-center space-x-3 w-full max-w-xs pt-1">
           <Button onClick={() => reset()} variant="accent" className="flex-1 text-[10px] py-3">
-            Coba Lagi
+            {isMY ? 'Try Again' : 'Coba Lagi'}
           </Button>
           <Link href="/produk" className="flex-1">
             <Button variant="outline" className="w-full text-[10px] py-3">
-              Katalog
+              {isMY ? 'Catalog' : 'Katalog'}
             </Button>
           </Link>
         </div>

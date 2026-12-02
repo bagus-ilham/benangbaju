@@ -313,6 +313,7 @@ export function DesktopNavbar({
                         <div className="p-1.5 space-y-0.5">
                           <Link
                             href="/akun"
+                            role="menuitem"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-700 hover:bg-brand-blue-soft/75 hover:text-brand-plum font-semibold rounded-xl transition-colors cursor-pointer"
                           >
@@ -322,6 +323,7 @@ export function DesktopNavbar({
 
                           <Link
                             href="/pesanan"
+                            role="menuitem"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-700 hover:bg-brand-blue-soft/75 hover:text-brand-plum font-semibold rounded-xl transition-colors cursor-pointer"
                           >
@@ -331,6 +333,7 @@ export function DesktopNavbar({
 
                           <Link
                             href="/wishlist"
+                            role="menuitem"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center justify-between gap-2.5 px-3 py-2 text-xs text-neutral-700 hover:bg-brand-blue-soft/75 hover:text-brand-plum font-semibold rounded-xl transition-colors cursor-pointer"
                           >
@@ -347,6 +350,7 @@ export function DesktopNavbar({
 
                           <Link
                             href="/akun/alamat"
+                            role="menuitem"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-700 hover:bg-brand-blue-soft/75 hover:text-brand-plum font-semibold rounded-xl transition-colors cursor-pointer"
                           >
@@ -356,6 +360,7 @@ export function DesktopNavbar({
 
                           <Link
                             href="/akun/notifikasi"
+                            role="menuitem"
                             onClick={() => setIsUserMenuOpen(false)}
                             className="flex items-center gap-2.5 px-3 py-2 text-xs text-neutral-700 hover:bg-brand-blue-soft/75 hover:text-brand-plum font-semibold rounded-xl transition-colors cursor-pointer"
                           >
@@ -367,6 +372,7 @@ export function DesktopNavbar({
                             profile?.role?.toLowerCase() === 'staff') && (
                             <Link
                               href="/admin"
+                              role="menuitem"
                               onClick={() => setIsUserMenuOpen(false)}
                               className="flex items-center gap-2.5 px-3 py-2 text-xs text-brand-plum bg-brand-blue-soft/40 hover:bg-brand-blue-soft font-bold rounded-xl transition-colors mt-1 cursor-pointer"
                             >
@@ -381,6 +387,7 @@ export function DesktopNavbar({
                         <div className="p-1.5 border-t border-brand-plum/10 bg-brand-cream/40">
                           <button
                             type="button"
+                            role="menuitem"
                             onClick={() => {
                               setIsUserMenuOpen(false)
                               onLogout()

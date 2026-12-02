@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable react-hooks/refs */
 'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -13,12 +12,18 @@ import type { CartItem } from '@/modules/cart/stores/cartStore'
 import { useUserAddresses, useShippingRates } from '@/modules/shipping/hooks/useShipping'
 import type { UserAddress, ShippingOption } from '@/modules/shipping/types'
 import { useCreateOrder, useGeneratePaymentToken } from '@/modules/orders/hooks/useOrders'
+import { getCheckoutAuxiliaryDataAction } from '@/modules/orders/actions'
 import { usePaymentFeeConfigs } from '@/modules/settings/hooks/useAdminSettings'
 import { useSiteSettings } from '@/shared/hooks/useSiteSettings'
 import type { PaymentFeeConfig } from '@/modules/orders/types'
 import { validateVoucherAction } from '@/modules/vouchers/actions'
-import { createBrowserClient } from '@/lib/supabase/client'
-import { calculateChannelFee, calculateChannelFeeMyr } from '../components/PaymentMethodSelector'
+import {
+  calculateChannelFeeIdr as calculateChannelFee,
+  calculateChannelFeeMyr,
+  calculateMyOrderIdrSettlement,
+  fromSen,
+  toSen,
+} from '@/lib/utils/pricing'
 import { DEFAULT_WEIGHT_GRAM, QRIS_MAX_AMOUNT_IDR } from '@/lib/constants'
 import { trackInitiateCheckout } from '@/lib/analytics'
 
@@ -34,7 +39,6 @@ export interface AppliedVoucher {
 export function useCheckoutFlow() {
   const market = useMarket()
   const setMarket = useMarketStore((state) => state.setMarket)
-  const [supabase] = useState(() => createBrowserClient())
   const router = useRouter()
   const { user, isAuthenticated, isLoading: authLoading } = useAuthStore()
   const { items: cartItems, clearCart, isSyncing, hasSynced } = useCartStore()
@@ -84,13 +88,13 @@ export function useCheckoutFlow() {
     if (!authLoading && isAuthenticated) {
       if (cartItems.length === 0 && !orderPlaced && !checkoutInitiated.current) {
         hasCheckedEmptyCart.current = true
-        toast.error('Keranjang belanja Anda kosong')
+        toast.error(market === 'MY' ? 'Your shopping bag is empty' : 'Keranjang belanja Anda kosong')
         router.push('/produk')
       } else if (cartItems.length > 0) {
         hasCheckedEmptyCart.current = true
       }
     }
-  }, [isMounted, cartItems.length, authLoading, isAuthenticated, orderPlaced, router, isSyncing, hasSynced])
+  }, [isMounted, cartItems.length, authLoading, isAuthenticated, orderPlaced, router, isSyncing, hasSynced, market])
 
   const { data: addressesRes, isLoading: addressesLoading } = useUserAddresses(user?.id || '')
   const addresses = useMemo(() => addressesRes?.data || [], [addressesRes?.data])
@@ -107,7 +111,7 @@ export function useCheckoutFlow() {
         setMarket(addrCountry)
         toast(
           addrCountry === 'MY'
-            ? 'Harga disesuaikan untuk pengiriman ke Malaysia.'
+            ? 'Prices updated for shipping to Malaysia.'
             : 'Harga disesuaikan untuk pengiriman ke Indonesia.',
           { icon: 'ℹ️' }
         )
@@ -115,29 +119,31 @@ export function useCheckoutFlow() {
     }
   }, [selectedAddress?.id, selectedAddress?.country_code, market, setMarket])
 
-  const { data: availableVouchers } = useQuery({
-    queryKey: ['checkout-available-vouchers'],
+  const variantIdsStr = useMemo(
+    () => displayItems.map((i) => i.variantId).sort().join(','),
+    [displayItems]
+  )
+
+  const { data: checkoutAuxData } = useQuery({
+    queryKey: ['checkout-auxiliary-data', variantIdsStr],
     queryFn: async () => {
-      const now = new Date().toISOString()
-      const { data, error } = await supabase
-        .from('vouchers')
-        .select(
-          'id, code, name, currency, discount_type, value, max_discount, min_purchase, starts_at, expires_at, usage_limit, usage_per_user, used_count, is_active, applicable_countries, created_at'
-        )
-        .eq('is_active', true)
-        .eq('is_hidden', false)
-        .lte('starts_at', now)
-        .gte('expires_at', now)
-        .order('created_at', { ascending: false })
-      if (error) throw error
-      return (data || []).filter(
-        (v) => v.usage_limit === null || v.usage_limit === undefined || v.used_count < v.usage_limit
-      )
+      const res = await getCheckoutAuxiliaryDataAction(displayItems.map((i) => i.variantId))
+      if (!res.success || !res.data) {
+        return { availableVouchers: [], variantDetails: [] }
+      }
+      return res.data
     },
+    enabled: !!user && isAuthenticated,
   })
 
+  const availableVouchers = useMemo(
+    () => checkoutAuxData?.availableVouchers || [],
+    [checkoutAuxData?.availableVouchers]
+  )
+  const variantDetails = checkoutAuxData?.variantDetails
+
   const filteredAvailableVouchers = useMemo(() => {
-    return (availableVouchers || []).filter((v) => {
+    return availableVouchers.filter((v) => {
       const countries = v.applicable_countries
       if (!countries || countries.length === 0) return true
       if (countries.includes('ALL')) return true
@@ -172,24 +178,6 @@ export function useCheckoutFlow() {
       }
     }
   }, [isMalaysia, feeConfigs, selectedChannel])
-
-  const variantIdsStr = useMemo(
-    () => displayItems.map((i) => i.variantId).sort().join(','),
-    [displayItems]
-  )
-
-  const { data: variantDetails } = useQuery({
-    queryKey: ['checkout-weights', variantIdsStr],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('product_variants')
-        .select('id, weight_gram, products (weight_gram)')
-        .in('id', displayItems.map((i) => i.variantId))
-      if (error) throw error
-      return data
-    },
-    enabled: displayItems.length > 0,
-  })
 
   const totalWeight = useMemo(() => {
     if (!variantDetails) return 0
@@ -236,11 +224,11 @@ export function useCheckoutFlow() {
 
   const subtotalMyr = useMemo(() => {
     if (!isMalaysia) return 0
-    return Number(
-      displayItems
-        .reduce((acc, item) => acc + (item.priceMyr && item.priceMyr > 0 ? item.priceMyr : 0) * item.quantity, 0)
-        .toFixed(2)
+    const sen = displayItems.reduce(
+      (acc, item) => acc + toSen(item.priceMyr && item.priceMyr > 0 ? item.priceMyr : 0) * item.quantity,
+      0
     )
+    return fromSen(sen)
   }, [displayItems, isMalaysia])
 
   const subtotalIdr = useMemo(
@@ -251,12 +239,12 @@ export function useCheckoutFlow() {
   const shippingCostMyr = useMemo(() => {
     if (!isMalaysia || !selectedCourier) return 0
     return selectedCourier.price_myr != null
-      ? Number(selectedCourier.price_myr)
-      : Number((selectedCourier.price / myrExchangeRate).toFixed(2))
+      ? fromSen(toSen(Number(selectedCourier.price_myr)))
+      : fromSen(Math.round((selectedCourier.price * 100) / myrExchangeRate))
   }, [isMalaysia, selectedCourier, myrExchangeRate])
 
   const shippingCostIdr = selectedCourier ? selectedCourier.price : 0
-  const discountAmountMyr = isMalaysia ? Number(appliedVoucher?.discount_amount || 0) : 0
+  const discountAmountMyr = isMalaysia ? fromSen(toSen(Number(appliedVoucher?.discount_amount || 0))) : 0
 
   let discountAmountIdr = 0
   if (!isMalaysia && appliedVoucher) {
@@ -280,25 +268,41 @@ export function useCheckoutFlow() {
     }
   }
 
-  const baseAmountMyr = Math.max(0, Number((subtotalMyr + shippingCostMyr - discountAmountMyr).toFixed(2)))
+  const baseAmountMyr = fromSen(
+    Math.max(0, toSen(subtotalMyr) + toSen(shippingCostMyr) - toSen(discountAmountMyr))
+  )
   const paymentFeeMyr = useMemo(() => {
     if (!isMalaysia || !selectedChannel) return 0
     return calculateChannelFeeMyr(selectedChannel, baseAmountMyr, myrExchangeRate)
   }, [isMalaysia, selectedChannel, baseAmountMyr, myrExchangeRate])
 
-  const totalMyr = Math.max(0, Number((baseAmountMyr + paymentFeeMyr).toFixed(2)))
-  const subtotal = isMalaysia ? Math.round(subtotalMyr * myrExchangeRate) : subtotalIdr
-  const shippingCost = isMalaysia ? Math.round(shippingCostMyr * myrExchangeRate) : shippingCostIdr
-  const discountAmount = isMalaysia ? Math.round(discountAmountMyr * myrExchangeRate) : discountAmountIdr
+  const mySettlement = useMemo(() => {
+    if (!isMalaysia) return null
+    return calculateMyOrderIdrSettlement({
+      items: displayItems.map((item) => ({
+        unitPriceMyr: item.priceMyr && item.priceMyr > 0 ? item.priceMyr : 0,
+        quantity: item.quantity,
+      })),
+      shippingCostMyr,
+      discountAmountMyr,
+      paymentFeeMyr,
+      exchangeRate: myrExchangeRate,
+    })
+  }, [isMalaysia, displayItems, shippingCostMyr, discountAmountMyr, paymentFeeMyr, myrExchangeRate])
+
+  const totalMyr = mySettlement ? mySettlement.totalMyr : 0
+  const subtotal = mySettlement ? mySettlement.subtotalIdr : subtotalIdr
+  const shippingCost = mySettlement ? mySettlement.shippingIdr : shippingCostIdr
+  const discountAmount = mySettlement ? mySettlement.discountIdr : discountAmountIdr
   const baseAmount = Math.max(0, subtotal + shippingCost - discountAmount)
   const paymentFee = useMemo(() => {
     if (!selectedChannel) return 0
-    if (isMalaysia) return Math.round(paymentFeeMyr * myrExchangeRate)
+    if (mySettlement) return mySettlement.paymentFeeIdr
     return calculateChannelFee(selectedChannel, baseAmount)
-  }, [selectedChannel, isMalaysia, paymentFeeMyr, myrExchangeRate, baseAmount])
+  }, [selectedChannel, mySettlement, baseAmount])
 
-  const totalAmount = isMalaysia
-    ? Math.round(totalMyr * myrExchangeRate)
+  const totalAmount = mySettlement
+    ? mySettlement.totalIdr
     : Math.max(0, subtotal - discountAmount + shippingCost + paymentFee)
 
   const voucherValidationSubtotal = isMalaysia ? subtotalMyr : subtotalIdr
@@ -346,19 +350,20 @@ export function useCheckoutFlow() {
       const result = await validateVoucherAction(normalizedCode, voucherValidationSubtotal, currentCountryCode)
       if (result.success) {
         const validVoucher = result.data
-        const { data: voucherInfo } = await supabase
-          .from('vouchers')
-          .select('value, discount_type, max_discount, currency')
-          .eq('code', normalizedCode)
-          .maybeSingle()
+        const matchedPublicVoucher = availableVouchers.find(
+          (v) => v.code.toUpperCase() === normalizedCode
+        )
 
         setAppliedVoucher({
           code: validVoucher.code || normalizedCode,
-          currency: validVoucher.currency || (voucherInfo?.currency as 'IDR' | 'MYR') || 'IDR',
+          currency:
+            validVoucher.currency ||
+            (matchedPublicVoucher?.currency as 'IDR' | 'MYR') ||
+            (isMalaysia ? 'MYR' : 'IDR'),
           discount_amount: validVoucher.discount_amount || 0,
-          discount_type: voucherInfo?.discount_type,
-          value: voucherInfo?.value || 0,
-          max_discount: voucherInfo?.max_discount,
+          discount_type: validVoucher.discount_type || matchedPublicVoucher?.discount_type,
+          value: matchedPublicVoucher?.value || validVoucher.discount_amount || 0,
+          max_discount: matchedPublicVoucher?.max_discount ?? null,
         })
         toast.success(
           isMalaysia
@@ -389,9 +394,15 @@ export function useCheckoutFlow() {
 
   const handlePlaceOrder = async () => {
     if (!user) return
-    if (!selectedAddress) return void toast.error('Harap pilih alamat pengiriman')
+    if (!selectedAddress) {
+      return void toast.error(
+        isMalaysia ? 'Please select a shipping address' : 'Harap pilih alamat pengiriman'
+      )
+    }
     if (isMalaysia && !isMalaysiaShippingEnabled) {
-      return void toast.error('Pengiriman ke Malaysia sedang dinonaktifkan sementara.')
+      return void toast.error(
+        'Shipping to Malaysia is temporarily unavailable. Please try again later.'
+      )
     }
     if (isMalaysia && unavailableMyItems.length > 0) {
       return void toast.error(
@@ -407,12 +418,20 @@ export function useCheckoutFlow() {
     if ((isMalaysia || isQrisChannel) && totalAmount > QRIS_MAX_AMOUNT_IDR) {
       return void toast.error(
         isMalaysia
-          ? 'Total pembayaran melebihi batas transaksi QRIS Cross-Border (Rp 10.000.000)'
+          ? 'Order total exceeds the Cross-Border QRIS transaction limit (IDR 10,000,000).'
           : 'Total pembayaran melebihi batas regulasi pembayaran QRIS (maksimal Rp 10.000.000)'
       )
     }
-    if (!selectedCourier) return void toast.error('Harap pilih metode pengiriman')
-    if (!selectedChannel) return void toast.error('Harap pilih metode pembayaran')
+    if (!selectedCourier) {
+      return void toast.error(
+        isMalaysia ? 'Please select a shipping method' : 'Harap pilih metode pengiriman'
+      )
+    }
+    if (!selectedChannel) {
+      return void toast.error(
+        isMalaysia ? 'Please select a payment method' : 'Harap pilih metode pembayaran'
+      )
+    }
 
     checkoutInitiated.current = true
     try {
@@ -421,7 +440,7 @@ export function useCheckoutFlow() {
         userId: user.id,
         addressId: selectedAddress.id,
         voucherCode: appliedVoucher?.code || undefined,
-        courierName: `${selectedCourier.courier_name} (${selectedCourier.etd_min}-${selectedCourier.etd_max} hari)`,
+        courierName: `${selectedCourier.courier_name} (${selectedCourier.etd_min}-${selectedCourier.etd_max} ${isMalaysia ? 'days' : 'hari'})`,
         shippingRateId: selectedCourier.id,
         shippingCost,
         shippingCostMyr: isMalaysia ? shippingCostMyr : undefined,
@@ -431,7 +450,7 @@ export function useCheckoutFlow() {
         paymentChannel: selectedChannel.channel_code,
       })
 
-      toast.success('Pesanan berhasil dibuat!')
+      toast.success(isMalaysia ? 'Order placed successfully!' : 'Pesanan berhasil dibuat!')
       setOrderSnapshot(cartItems)
       setOrderPlaced(true)
       clearCart()
@@ -439,7 +458,12 @@ export function useCheckoutFlow() {
       router.push(`/pesanan/${orderRes.order_number}?autoPay=1`)
     } catch (err: any) {
       console.error(err)
-      toast.error(err.message || 'Terjadi kesalahan saat memproses pesanan')
+      toast.error(
+        err.message ||
+          (isMalaysia
+            ? 'An error occurred while processing your order'
+            : 'Terjadi kesalahan saat memproses pesanan')
+      )
       checkoutInitiated.current = false
     }
   }

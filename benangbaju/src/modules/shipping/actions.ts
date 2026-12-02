@@ -4,16 +4,27 @@ import { requireAuth, requireAdmin } from '@/lib/auth-guard'
 import { shippingService } from './shipping.service'
 import { adminShippingService } from './admin-shipping.service'
 import { UserAddress, ShippingZone, ShippingRate } from './types'
+import { validateServerAddressInput } from '@/lib/utils/validation'
+import { ok, fail, type ApiResponse } from '@/lib/api-response'
+import { ApiErrorCode } from '@/lib/api-errors'
 
-export async function getUserAddressesAction(userId: string) {
+export async function getUserAddressesAction(
+  userId: string
+): Promise<ApiResponse<UserAddress[]>> {
   const { user } = await requireAuth()
-  if (user.id !== userId) throw new Error('Unauthorized')
+  if (user.id !== userId) return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   return shippingService.getUserAddresses(userId)
 }
 
 export async function addUserAddressAction(address: Omit<UserAddress, 'id' | 'created_at'>) {
   const { user } = await requireAuth()
-  if (user.id !== address.user_id) throw new Error('Unauthorized')
+  if (user.id !== address.user_id) return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
+
+  const validation = validateServerAddressInput(address as unknown as Record<string, unknown>)
+  if (!validation.valid) {
+    return fail(ApiErrorCode.VALIDATION_ERROR, validation.error || 'Data alamat tidak valid')
+  }
+
   return shippingService.addUserAddress(address)
 }
 
@@ -23,23 +34,34 @@ export async function updateUserAddressAction(
   address: Partial<Omit<UserAddress, 'id' | 'user_id' | 'created_at'>>
 ) {
   const { user } = await requireAuth()
-  if (user.id !== userId) throw new Error('Unauthorized')
+  if (user.id !== userId) return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
+
+  if (
+    address.recipient_name !== undefined ||
+    address.phone !== undefined ||
+    address.postal_code !== undefined ||
+    address.full_address !== undefined
+  ) {
+    const validation = validateServerAddressInput(address as unknown as Record<string, unknown>)
+    if (!validation.valid) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, validation.error || 'Data alamat tidak valid')
+    }
+  }
+
   return shippingService.updateUserAddress(addressId, userId, address)
 }
 
 export async function deleteUserAddressAction(addressId: string, userId: string) {
   const { user } = await requireAuth()
-  if (user.id !== userId) throw new Error('Unauthorized')
+  if (user.id !== userId) return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   return shippingService.deleteUserAddress(addressId, userId)
 }
 
 export async function setDefaultAddressAction(addressId: string, userId: string) {
   const { user } = await requireAuth()
-  if (user.id !== userId) throw new Error('Unauthorized')
+  if (user.id !== userId) return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   return shippingService.setDefaultAddress(addressId, userId)
 }
-
-import { ok } from '@/lib/api-response'
 
 export async function searchDistrictsAction(searchQuery: string) {
   if (!searchQuery || searchQuery.trim().length < 2) return ok([])

@@ -1,6 +1,7 @@
 'use server'
 
 import { requireAdmin } from '@/lib/auth-guard'
+import { clampInt } from '@/lib/utils/validation'
 
 export interface RevenueData {
   date: string
@@ -35,37 +36,27 @@ export async function getAdminAnalyticsAction(
   marketFilter: 'ALL' | 'ID' | 'MY' = 'ALL'
 ): Promise<AnalyticsData> {
   const { supabase } = await requireAdmin()
+  const safeDays = clampInt(days, 30, 1, 365)
+  const safeMarket: 'ALL' | 'ID' | 'MY' =
+    marketFilter === 'ID' || marketFilter === 'MY' ? marketFilter : 'ALL'
 
   const startDate = new Date()
-  startDate.setDate(startDate.getDate() - days)
+  startDate.setDate(startDate.getDate() - safeDays)
   const startDateStr = startDate.toISOString()
 
-  // 1. Fetch data from RPC and independent queries in parallel
   const yesterday = new Date()
   yesterday.setHours(yesterday.getHours() - 24)
   const yesterdayStr = yesterday.toISOString()
 
-  let voucherQuery = supabase
-    .from('orders')
-    .select('voucher_id, discount_amount, vouchers(code)')
-    .in('status', ['processing', 'shipped', 'completed'])
-    .gte('created_at', startDateStr)
-    .not('voucher_id', 'is', null)
-
-  if (marketFilter !== 'ALL') {
-    voucherQuery = voucherQuery.eq('country_code', marketFilter)
-  }
-
-  const [rpcRes, cartsRes, voucherRes] = await Promise.all([
+  const [rpcRes, cartsRes] = await Promise.all([
     supabase.rpc('get_analytics_data', {
       p_start_date: startDateStr,
-      p_country_code: marketFilter,
+      p_country_code: safeMarket,
     }),
     supabase
       .from('carts')
       .select('id, cart_items!inner(id)', { count: 'exact', head: true })
       .lte('updated_at', yesterdayStr),
-    voucherQuery,
   ])
 
   if (rpcRes.error) throw new Error(rpcRes.error.message)
@@ -93,26 +84,52 @@ export async function getAdminAnalyticsAction(
     revenue: Number(item.revenue),
   }))
 
-  // Process voucher usage
-  const voucherMap = new Map<string, { count: number; totalDiscount: number }>()
-  ;(voucherRes.data || []).forEach((order) => {
-    if (order.voucher_id && order.discount_amount > 0) {
-      // Access the voucher code from the joined table
-      const voucherCode = Array.isArray(order.vouchers)
-        ? order.vouchers[0]?.code
-        : (order.vouchers as { code?: string })?.code || order.voucher_id
+  // Prefer SQL-aggregated voucher_usage from get_analytics_data; bounded fallback if older DB RPC
+  let voucherUsage: { code: string; count: number; totalDiscount: number }[] = []
+  if (Array.isArray(data.voucher_usage)) {
+    voucherUsage = (
+      data.voucher_usage as Array<{
+        code: string
+        count: number | string
+        totalDiscount: number | string
+      }>
+    ).map((v) => ({
+      code: String(v.code || ''),
+      count: Number(v.count || 0),
+      totalDiscount: Number(v.totalDiscount || 0),
+    }))
+  } else {
+    let voucherQuery = supabase
+      .from('orders')
+      .select('voucher_id, discount_amount, vouchers(code)')
+      .in('status', ['processing', 'shipped', 'completed'])
+      .gte('created_at', startDateStr)
+      .not('voucher_id', 'is', null)
+      .limit(1000)
 
-      const current = voucherMap.get(voucherCode) || { count: 0, totalDiscount: 0 }
-      voucherMap.set(voucherCode, {
-        count: current.count + 1,
-        totalDiscount: current.totalDiscount + order.discount_amount,
-      })
+    if (safeMarket !== 'ALL') {
+      voucherQuery = voucherQuery.eq('country_code', safeMarket)
     }
-  })
 
-  const voucherUsage = Array.from(voucherMap.entries())
-    .map(([code, vdata]) => ({ code, ...vdata }))
-    .sort((a, b) => b.count - a.count)
+    const voucherRes = await voucherQuery
+    const voucherMap = new Map<string, { count: number; totalDiscount: number }>()
+    ;(voucherRes.data || []).forEach((order) => {
+      if (order.voucher_id && order.discount_amount > 0) {
+        const voucherCode = Array.isArray(order.vouchers)
+          ? order.vouchers[0]?.code
+          : (order.vouchers as { code?: string })?.code || order.voucher_id
+
+        const current = voucherMap.get(voucherCode) || { count: 0, totalDiscount: 0 }
+        voucherMap.set(voucherCode, {
+          count: current.count + 1,
+          totalDiscount: current.totalDiscount + order.discount_amount,
+        })
+      }
+    })
+    voucherUsage = Array.from(voucherMap.entries())
+      .map(([code, vdata]) => ({ code, ...vdata }))
+      .sort((a, b) => b.count - a.count)
+  }
 
   const countryBreakdown = (
     (data.country_breakdown as Array<{

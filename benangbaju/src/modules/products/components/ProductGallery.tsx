@@ -7,6 +7,7 @@ import { ProductImage } from '@/modules/products/types'
 import { cn } from '@/lib/utils'
 import { getProxiedImageUrl } from '@/lib/getImageUrl'
 import { useMarket } from '@/shared/stores/marketStore'
+import { useFocusTrap } from '@/shared/hooks/useFocusTrap'
 
 interface ProductGalleryProps {
   images: ProductImage[]
@@ -49,6 +50,11 @@ export function ProductGallery({
   const [zoomPos, setZoomPos] = useState({ x: 0, y: 0 })
   const [isZoomed, setIsZoomed] = useState(false)
   const [isLightboxOpen, setIsLightboxOpen] = useState(false)
+  const lightboxRef = useRef<HTMLDivElement>(null)
+
+  useFocusTrap(isLightboxOpen, lightboxRef, {
+    onClose: () => setIsLightboxOpen(false),
+  })
 
   const [direction, setDirection] = useState(0)
   const [isMobile, setIsMobile] = useState(false)
@@ -160,6 +166,8 @@ export function ProductGallery({
   }
 
   const currentImageIndex = images.findIndex((img) => img.url === activeImage)
+  const activeImageAlt =
+    (currentImageIndex >= 0 ? images[currentImageIndex]?.alt_text : null) || productName
 
   return (
     <div className="flex flex-col w-full group">
@@ -185,7 +193,7 @@ export function ProductGallery({
             >
               <Image
                 src={getProxiedImageUrl(img.url)}
-                alt={productName}
+                alt={img.alt_text || productName}
                 fill
                 quality={75}
                 sizes="(max-width: 768px) 100vw, 500px"
@@ -198,6 +206,7 @@ export function ProductGallery({
 
         {/* Mobile Expand Hint */}
         <button
+          type="button"
           onClick={() => setIsLightboxOpen(true)}
           className="absolute top-3 right-3 p-2 bg-brand-plum/60 backdrop-blur-xs text-white rounded-full z-10 cursor-pointer"
           aria-label={market === 'MY' ? 'Zoom image' : 'Perbesar gambar'}
@@ -223,13 +232,26 @@ export function ProductGallery({
 
       {/* Desktop Focus Image (Framer Motion + Lightbox Trigger) */}
       <div
-        className="hidden md:block relative aspect-[3/4] w-full bg-brand-surface/75 overflow-hidden border border-brand-plum/10 cursor-zoom-in rounded-2xl shadow-sm"
+        role="button"
+        tabIndex={0}
+        aria-label={
+          market === 'MY'
+            ? `View ${productName} fullscreen`
+            : `Lihat ${productName} layar penuh`
+        }
+        className="hidden md:block relative aspect-[3/4] w-full bg-brand-surface/75 overflow-hidden border border-brand-plum/10 cursor-zoom-in rounded-2xl shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-plum"
         onMouseEnter={() => {
           setIsZoomed(true)
         }}
         onMouseLeave={() => setIsZoomed(false)}
         onMouseMove={handleMouseMove}
         onClick={() => setIsLightboxOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setIsLightboxOpen(true)
+          }
+        }}
       >
         <AnimatePresence initial={false} custom={direction}>
           {activeImage && (
@@ -249,7 +271,7 @@ export function ProductGallery({
               {/* 1. Base Image (Fast Load, Compressed) */}
               <Image
                 src={getProxiedImageUrl(activeImage)}
-                alt={productName}
+                alt={activeImageAlt}
                 fill
                 quality={75}
                 sizes="(max-width: 768px) 100vw, 500px"
@@ -270,7 +292,7 @@ export function ProductGallery({
         <div className="absolute bottom-4 right-4 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
           <span className="inline-flex items-center space-x-1.5 text-[9px] font-sans font-bold uppercase tracking-wider text-brand-plum bg-brand-gold/90 backdrop-blur-xs px-3 py-1.5 rounded-full border border-brand-gold shadow-xs">
             <HandDrawnIcon name="eye" className="w-3 h-3 text-brand-plum" />
-            <span>Klik Layar Penuh</span>
+            <span>{market === 'MY' ? 'Click for Fullscreen' : 'Klik Layar Penuh'}</span>
           </span>
         </div>
       </div>
@@ -279,13 +301,21 @@ export function ProductGallery({
       <AnimatePresence>
         {isLightboxOpen && activeImage && (
           <motion.div
+            ref={lightboxRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              market === 'MY' ? `${productName} image gallery` : `Galeri foto ${productName}`
+            }
+            tabIndex={-1}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 md:p-8"
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 md:p-8 outline-none"
           >
             {/* Close Button */}
             <button
+              type="button"
               onClick={() => setIsLightboxOpen(false)}
               className="absolute top-4 right-4 md:top-6 md:right-6 p-3 text-white/70 hover:text-white bg-brand-cream/10 hover:bg-brand-cream/20 rounded-full transition-colors z-50 cursor-pointer"
               aria-label={market === 'MY' ? 'Close photo' : 'Tutup foto'}
@@ -302,7 +332,7 @@ export function ProductGallery({
             <div className="relative w-full max-w-4xl h-[75vh] md:h-[85vh] flex items-center justify-center">
               <Image
                 src={getProxiedImageUrl(activeImage)}
-                alt={productName}
+                alt={activeImageAlt}
                 fill
                 sizes="100vw"
                 className="object-contain"

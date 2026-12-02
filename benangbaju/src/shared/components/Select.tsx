@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useId, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { useMarket } from '@/shared/stores/marketStore'
 import { cn } from '@/lib/utils'
 
 export interface SelectOption {
@@ -35,15 +36,19 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       onChange,
       error,
       helperText,
-      placeholder = 'Pilih salah satu...',
+      placeholder: placeholderProp,
       searchable,
-      searchPlaceholder = 'Cari opsi...',
+      searchPlaceholder: searchPlaceholderProp,
       id: idProp,
       disabled,
       ...props
     },
     ref
   ) => {
+    const market = useMarket()
+    const isMY = market === 'MY'
+    const placeholder = placeholderProp ?? (isMY ? 'Select an option...' : 'Pilih salah satu...')
+    const searchPlaceholder = searchPlaceholderProp ?? (isMY ? 'Search options...' : 'Cari opsi...')
     const [isOpen, setIsOpen] = useState(false)
     const [openUpward, setOpenUpward] = useState(false)
     const [searchTerm, setSearchTerm] = useState('')
@@ -321,7 +326,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                             searchInputRef.current?.focus()
                           }}
                           className="absolute right-2.5 text-neutral-400 hover:text-brand-plum p-0.5 cursor-pointer"
-                          aria-label="Hapus pencarian"
+                          aria-label={isMY ? 'Clear search' : 'Hapus pencarian'}
                         >
                           <HandDrawnIcon name="close" className="w-3 h-3" />
                         </button>
@@ -342,8 +347,14 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                   className="max-h-56 overflow-y-auto p-1.5 pt-2 space-y-0.5"
                 >
                   {filteredOptions.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-neutral-400 text-center font-sans">
-                      {searchTerm ? `Tidak ada hasil untuk "${searchTerm}"` : 'Tidak ada opsi'}
+                    <div className="px-4 py-4 text-xs text-neutral-500 text-center font-sans">
+                      {searchTerm
+                        ? isMY
+                          ? `No results for "${searchTerm}"`
+                          : `Tidak ada hasil untuk "${searchTerm}"`
+                        : isMY
+                          ? 'No options available'
+                          : 'Tidak ada opsi'}
                     </div>
                   ) : (
                     filteredOptions.map((opt, index) => {

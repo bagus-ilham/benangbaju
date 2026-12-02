@@ -3,6 +3,7 @@ import { adminLogRepository } from '@/modules/admin-logs/admin-log.repository'
 import { createServerClient } from '@/lib/supabase/server'
 import { ApiListResponse, ApiResponse, ok, paginated, fail } from '@/lib/api-response'
 import { ApiErrorCode } from '@/lib/api-errors'
+import { validateSubmitReviewInput } from '@/lib/utils/validation'
 import {
   ReviewDetail,
   AdminReviewListItem,
@@ -257,89 +258,48 @@ export class ReviewRepository {
   }
 
   async customerSubmitReview(params: SubmitReviewParams): Promise<ApiResponse<ProductReview>> {
-    const supabase = await createServerClient()
-
-    // Verify order ownership, completed status, and matching product when orderItemId is provided
-    let isVerifiedPurchase = false
-    if (params.orderItemId) {
-      const { data: orderItem, error: verifyErr } = await supabase
-        .from('order_items')
-        .select('id, variant_id, orders!inner(user_id, status), product_variants(product_id)')
-        .eq('id', params.orderItemId)
-        .maybeSingle()
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const orderInfo = Array.isArray((orderItem as any)?.orders)
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (orderItem as any).orders[0]
-        : // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (orderItem as any)?.orders
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const variantInfo = Array.isArray((orderItem as any)?.product_variants)
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (orderItem as any).product_variants[0]
-        : // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (orderItem as any)?.product_variants
-
-      if (
-        verifyErr ||
-        !orderItem ||
-        orderInfo?.user_id !== params.userId ||
-        orderInfo?.status !== 'completed' ||
-        (variantInfo?.product_id && variantInfo.product_id !== params.productId)
-      ) {
-        return fail(
-          ApiErrorCode.VALIDATION_ERROR,
-          'Item pesanan tidak valid atau pesanan belum berstatus selesai'
-        )
-      }
-      isVerifiedPurchase = true
+    const validation = validateSubmitReviewInput({
+      orderItemId: params.orderItemId,
+      productId: params.productId,
+      rating: params.rating,
+      title: params.title,
+      body: params.body,
+      mediaUrls: params.mediaUrls,
+    })
+    if (!validation.valid) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, validation.error || 'Data ulasan tidak valid')
     }
 
-    // 1. Insert review into product_reviews
-    const { data: review, error: reviewErr } = await supabase
-      .from('product_reviews')
-      .insert({
-        order_item_id: params.orderItemId,
-        product_id: params.productId,
-        variant_id: params.variantId,
-        user_id: params.userId,
-        rating: params.rating,
-        title: params.title || null,
-        body: params.body,
-        is_anonymous: params.isAnonymous || false,
-        status: 'pending',
-        is_verified_purchase: isVerifiedPurchase,
-      })
-      .select(
-        'id, order_item_id, product_id, variant_id, user_id, rating, title, body, is_anonymous, is_verified_purchase, is_pinned, status, helpful_count, created_at'
-      )
-      .single()
+    const supabase = await createServerClient()
 
-    if (reviewErr) {
-      safeLogError('Error submitting review:', reviewErr)
+    // Transactional RPC: inserts product_reviews + review_media atomically (no orphaned reviews)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: rpcRes, error: rpcErr } = await (supabase.rpc as any)('submit_product_review', {
+      p_order_item_id: params.orderItemId,
+      p_product_id: params.productId,
+      p_variant_id: params.variantId || null,
+      p_rating: params.rating,
+      p_title: params.title || null,
+      p_body: params.body,
+      p_is_anonymous: params.isAnonymous || false,
+      p_media_urls: params.mediaUrls || [],
+    })
+
+    if (rpcErr) {
+      safeLogError('Error submitting review via RPC:', rpcErr)
       return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal mengirim ulasan')
     }
 
-    // 2. Insert media if present
-    if (params.mediaUrls && params.mediaUrls.length > 0) {
-      const mediaData = params.mediaUrls.map((url, index) => ({
-        review_id: review.id,
-        url,
-        type: url.endsWith('.mp4') || url.endsWith('.mov') ? 'video' : 'image',
-        sort_order: index,
-      }))
-
-      const { error: mediaErr } = await supabase.from('review_media').insert(mediaData)
-
-      if (mediaErr) {
-        safeLogError('Error submitting review media, rolling back:', mediaErr)
-        await supabase.from('product_reviews').delete().eq('id', review.id)
-        return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal mengirim gambar/video ulasan')
-      }
+    if (!rpcRes || rpcRes.success !== true || !rpcRes.data) {
+      return fail(
+        rpcRes?.code === 'VALIDATION_ERROR' || rpcRes?.code === 'DUPLICATE_REVIEW'
+          ? ApiErrorCode.VALIDATION_ERROR
+          : ApiErrorCode.INTERNAL_ERROR,
+        rpcRes?.message || 'Gagal mengirim ulasan'
+      )
     }
 
-    return ok(review as ProductReview)
+    return ok(rpcRes.data as ProductReview)
   }
 
   async voteHelpful(reviewId: string): Promise<ApiResponse<number>> {

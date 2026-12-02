@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { ApiErrorCode } from '@/lib/api-errors'
 import { bulkUpdateStock } from '@/modules/products/inventory.repository'
 import { safeLogError } from '@/lib/logger'
+import { validateInventorySyncPayload } from '@/lib/utils/validation'
 
 // This endpoint receives bulk stock updates from the ERP system.
 // It is protected by an API Key check in proxy.ts.
@@ -10,43 +11,40 @@ export async function POST(req: Request) {
   try {
     const supabase = createAdminClient()
 
-    const body = await req.json()
-    const { updates } = body
-
-    if (!updates || !Array.isArray(updates) || updates.length === 0) {
+    let body: { updates?: unknown }
+    try {
+      body = await req.json()
+    } catch {
       return NextResponse.json(
         {
           success: false,
           error: {
             code: ApiErrorCode.VALIDATION_ERROR,
-            message: 'Invalid payload: updates array is required',
+            message: 'Invalid JSON payload',
           },
         },
         { status: 400 }
       )
     }
 
-    // Validate update structure: { sku: string, stock: number (non-negative integer) }
-    for (const update of updates) {
-      if (
-        !update.sku ||
-        typeof update.stock !== 'number' ||
-        !Number.isInteger(update.stock) ||
-        update.stock < 0
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: {
-              code: ApiErrorCode.VALIDATION_ERROR,
-              message:
-                'Invalid payload: each update must have sku (string) and stock (non-negative integer)',
-            },
+    const validation = validateInventorySyncPayload(body?.updates)
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: ApiErrorCode.VALIDATION_ERROR,
+            message: validation.error || 'Invalid payload',
           },
-          { status: 400 }
-        )
-      }
+        },
+        { status: 400 }
+      )
     }
+
+    const updates = (body.updates as Array<{ sku: string; stock: number }>).map((u) => ({
+      sku: u.sku.trim(),
+      stock: u.stock,
+    }))
 
     const result = await bulkUpdateStock(supabase, updates)
 
@@ -55,8 +53,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(result, { status: 200 })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (err: any) {
+  } catch (err: unknown) {
     safeLogError('Inventory Sync API error:', err)
     return NextResponse.json(
       {

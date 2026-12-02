@@ -6,7 +6,8 @@
 // =============================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { corsHeaders } from "../_shared/cors.ts";
+import { getCorsHeaders } from "../_shared/cors.ts";
+import { constantTimeCompare } from "../_shared/doku-signature.ts";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -18,6 +19,7 @@ function escapeHtml(value: unknown): string {
 }
 
 Deno.serve(async (req: Request) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -38,17 +40,18 @@ Deno.serve(async (req: Request) => {
     );
 
     // Validate authentication
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
+    const authHeader = (req.headers.get("Authorization") ?? "").trim();
+    if (!authHeader.startsWith("Bearer ")) {
       return new Response(
         JSON.stringify({ success: false, message: "Unauthorized" }),
         { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const token = authHeader.replace("Bearer ", "");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const isServiceRole = serviceRoleKey && token === serviceRoleKey;
+    const token = authHeader.slice(7).trim();
+    const serviceRoleKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+    const isServiceRole =
+      Boolean(serviceRoleKey && token) && (await constantTimeCompare(token, serviceRoleKey));
 
     let user = null;
     if (!isServiceRole) {

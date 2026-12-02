@@ -102,6 +102,57 @@ export const MULTI_WORD_PHRASE_MAP: Record<string, string> = {
   'one set': 'oneset',
 }
 
+function sanitizePostgrestTerm(value: string): string {
+  return value
+    .replace(/[,().%*"'\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Mengembangkan query pencarian menjadi daftar term (termasuk sinonim busana)
+ * yang aman digunakan pada pre-filter SQL PostgREST (.or / ilike).
+ */
+export function expandSearchTerms(query: string): string[] {
+  let clean = query.trim().toLowerCase()
+  if (!clean) return []
+
+  const terms = new Set<string>()
+  const sanitizedRaw = sanitizePostgrestTerm(clean)
+  if (sanitizedRaw.length >= 2) {
+    terms.add(sanitizedRaw)
+  }
+
+  for (const [phrase, replacement] of Object.entries(MULTI_WORD_PHRASE_MAP)) {
+    if (clean.includes(phrase)) {
+      clean = clean.replace(new RegExp(phrase, 'g'), replacement)
+    }
+  }
+
+  const tokens = clean.split(/\s+/).filter(Boolean)
+  for (const token of tokens) {
+    const cleanToken = sanitizePostgrestTerm(token)
+    if (cleanToken.length >= 2) {
+      terms.add(cleanToken)
+    }
+    const syns = CLOTHING_SYNONYMS[token]
+    if (syns) {
+      for (const syn of syns) {
+        const cleanSyn = sanitizePostgrestTerm(syn)
+        if (cleanSyn.length >= 2) {
+          terms.add(cleanSyn)
+        }
+      }
+    }
+  }
+
+  if (terms.size === 0 && sanitizedRaw.length > 0) {
+    terms.add(sanitizedRaw)
+  }
+
+  return Array.from(terms).slice(0, 16)
+}
+
 /**
  * Memeriksa apakah suatu teks mengandung kata tertentu (pencocokan kata utuh atau awalan).
  */

@@ -102,3 +102,52 @@ export async function generateDokuSignature(
   const signatureBase64 = encode(new Uint8Array(signatureBuffer));
   return `HMACSHA256=${signatureBase64}`;
 }
+
+/**
+ * Verifies DOKU webhook headers strictly (Client-Id, Request-Timestamp ±5m, canonical targets, HMAC).
+ */
+export async function verifyDokuWebhookHeaders(
+  req: Request,
+  rawBody: string,
+  expectedClientId: string,
+  secretKey: string,
+  allowedTargets: string[],
+  maxSkewMs = 5 * 60 * 1000
+): Promise<{ valid: boolean; reason?: string; requestId?: string }> {
+  const clientId = (req.headers.get("Client-Id") ?? "").trim();
+  const requestId = (req.headers.get("Request-Id") ?? "").trim();
+  const requestTimestamp = (req.headers.get("Request-Timestamp") ?? "").trim();
+  const incomingSignature = (req.headers.get("Signature") ?? "").trim();
+
+  if (!incomingSignature || !clientId || !requestId || !requestTimestamp) {
+    return { valid: false, reason: "missing_headers" };
+  }
+
+  if (!expectedClientId || !(await constantTimeCompare(clientId, expectedClientId.trim()))) {
+    return { valid: false, reason: "invalid_client_id" };
+  }
+
+  const parsedTs = Date.parse(requestTimestamp);
+  if (!Number.isFinite(parsedTs)) {
+    return { valid: false, reason: "invalid_timestamp" };
+  }
+  if (Math.abs(Date.now() - parsedTs) > maxSkewMs) {
+    return { valid: false, reason: "expired_timestamp" };
+  }
+
+  for (const target of Array.from(new Set(allowedTargets.filter(Boolean)))) {
+    const calculatedSignature = await generateDokuSignature(
+      clientId,
+      secretKey,
+      requestId,
+      requestTimestamp,
+      target,
+      rawBody
+    );
+    if (await constantTimeCompare(calculatedSignature, incomingSignature)) {
+      return { valid: true, requestId };
+    }
+  }
+
+  return { valid: false, reason: "invalid_signature" };
+}

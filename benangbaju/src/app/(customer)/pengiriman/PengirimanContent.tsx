@@ -1,11 +1,11 @@
-'use client'
-
 import React from 'react'
-import { PageHero, PageContainer, HandDrawnIcon, MarketFlagIcon } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { MarketFlagIcon } from '@/shared/components/MarketSwitcher'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function PengirimanClient(): React.JSX.Element {
-  const market = useMarket()
+export function PengirimanContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   const domesticPartners = [
@@ -163,7 +163,7 @@ export function PengirimanClient(): React.JSX.Element {
             </div>
           </div>
 
-          {/* International Courier Section — Cohesive Benangbaju Blue/Plum Palette */}
+          {/* International Courier Section */}
           <div className="space-y-4 pt-4 border-t border-brand-plum/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-serif text-lg font-semibold tracking-tight text-brand-plum flex items-center gap-2">

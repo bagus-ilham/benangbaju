@@ -6,7 +6,7 @@ export type ApiErrorDetails = {
   details?: Record<string, string[]>
 }
 
-export type ApiErrorResponse<T = unknown> = {
+export type ApiErrorResponse<T = never> = {
   success: false
   error: ApiErrorDetails
   data?: T
@@ -48,13 +48,13 @@ export function ok<T>(data?: T): ApiResponse<T> {
  * Returns a standardized error response.
  * Can be constructed from a known ApiError, an Error, or raw strings.
  */
-export function fail<T = unknown>(error: ApiError | Error | unknown): ApiErrorResponse<T>
-export function fail<T = unknown>(
+export function fail<T = never>(error: ApiError | Error | unknown): ApiErrorResponse<T>
+export function fail<T = never>(
   code: string,
   message: string,
   details?: Record<string, string[]>
 ): ApiErrorResponse<T>
-export function fail<T = unknown>(
+export function fail<T = never>(
   errOrCode: unknown,
   message?: string,
   details?: Record<string, string[]>

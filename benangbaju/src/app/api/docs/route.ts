@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server'
-
-// In a real production application, this should be generated automatically
-// by extending your existing Zod schemas using @asteasolutions/zod-to-openapi.
-// For this MVP, we provide a static OpenAPI document for the new v1 routes.
+import { requireAdmin } from '@/lib/auth-guard'
 
 export async function GET() {
+  if (process.env.NODE_ENV === 'production') {
+    try {
+      await requireAdmin()
+    } catch {
+      return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 })
+    }
+  }
+
   const openApiSpec = {
     openapi: '3.0.0',
     info: {

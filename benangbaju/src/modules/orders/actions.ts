@@ -3,29 +3,13 @@
 import { requireAdmin, requireAuth } from '@/lib/auth-guard'
 import { adminOrderService } from './admin-order.service'
 import { orderService } from './order.service'
+import { checkoutOrderService } from './checkout-order.service'
 import { paymentSyncService } from './payment-sync.service'
-import type { CreateOrderParams } from '@/modules/orders/types'
-import {
-  validateAndGetShippingRate,
-  calculateCartWeight,
-  type CartItemWithWeight,
-} from '@/modules/shipping/shipping.utils'
-import { fail, type ApiResponse } from '@/lib/api-response'
-import { validateMalaysiaStatePostalCodeMatch, hasPoBoxAddress } from '@/lib/utils/validation'
-import { QRIS_MAX_AMOUNT_IDR, parseMyrExchangeRate } from '@/lib/constants'
-
-const ERROR_CODES = {
-  UNAUTHORIZED: 'UNAUTHORIZED',
-  INVALID_ADDRESS: 'INVALID_ADDRESS',
-  INVALID_SHIPPING: 'INVALID_SHIPPING',
-  CHECKOUT_IN_PROGRESS: 'CHECKOUT_IN_PROGRESS',
-  EMPTY_CART: 'EMPTY_CART',
-  CART_CHANGED: 'CART_CHANGED',
-  VALIDATION_ERROR: 'VALIDATION_ERROR',
-  QRIS_LIMIT_EXCEEDED: 'QRIS_LIMIT_EXCEEDED',
-  PRODUCT_UNAVAILABLE_MY: 'PRODUCT_UNAVAILABLE_MY',
-  STOCK_INSUFFICIENT: 'STOCK_INSUFFICIENT',
-} as const
+import type { CreateOrderParams, Order } from '@/modules/orders/types'
+import { fail, ok, type ApiListResponse, type ApiResponse } from '@/lib/api-response'
+import { ApiErrorCode } from '@/lib/api-errors'
+import { enforceServerRateLimit } from '@/lib/rate-limit'
+import { safeLogError } from '@/lib/logger'
 
 export async function adminUpdateOrderStatusAction(
   orderId: string,
@@ -60,9 +44,9 @@ export async function adminGetOrdersAction(
   return adminOrderService.getOrders(params)
 }
 
-export async function adminGetReturnRequestsAction() {
+export async function adminGetReturnRequestsAction(page = 1, limit = 50) {
   await requireAdmin()
-  return adminOrderService.getReturnRequests()
+  return adminOrderService.getReturnRequests(page, limit)
 }
 
 export async function adminGetOrderDetailAction(orderNumber: string) {
@@ -75,16 +59,25 @@ export async function adminSyncPaymentStatusAction(orderNumber: string) {
   return paymentSyncService.syncOrderPayment(orderNumber)
 }
 
-export async function getOrdersAction(userId: string, status?: string, page = 1, limit = 10) {
+export async function getOrdersAction(
+  userId: string,
+  status?: string,
+  page = 1,
+  limit = 10
+): Promise<ApiListResponse<Order>> {
   const { user } = await requireAuth()
-  if (user.id !== userId) throw new Error('Unauthorized')
+  if (user.id !== userId) {
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
+  }
   return orderService.getOrders(userId, status, page, limit)
 }
 
-export async function getOrderDetailAction(orderNumber: string, userId?: string) {
+export async function getOrderDetailAction(
+  orderNumber: string,
+  userId?: string
+): Promise<ApiResponse<Order | null>> {
   const { user, supabase } = await requireAuth()
 
-  // Check if caller is admin or staff
   const { data: profile } = await supabase
     .from('profiles')
     .select('role')
@@ -96,9 +89,10 @@ export async function getOrderDetailAction(orderNumber: string, userId?: string)
     return adminOrderService.getOrderDetail(orderNumber)
   }
 
-  // If userId is provided, verify ownership. Otherwise use the authenticated user's ID.
   const effectiveUserId = userId || user.id
-  if (user.id !== effectiveUserId) throw new Error('Unauthorized')
+  if (user.id !== effectiveUserId) {
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
+  }
   return orderService.getOrderDetail(orderNumber, effectiveUserId)
 }
 
@@ -114,7 +108,7 @@ export async function cancelOrderAction(
     .eq('id', orderId)
     .single()
   if (error || !order || order.user_id !== user.id) {
-    throw new Error('Unauthorized')
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   }
 
   return orderService.cancelOrder(orderId, reason)
@@ -129,7 +123,7 @@ export async function confirmDeliveryAction(orderId: string): Promise<ApiRespons
     .eq('id', orderId)
     .single()
   if (error || !order || order.user_id !== user.id) {
-    throw new Error('Unauthorized')
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   }
 
   return orderService.confirmDelivery(orderId)
@@ -143,7 +137,7 @@ export async function generatePaymentTokenAction(orderNumber: string) {
     .eq('order_number', orderNumber)
     .single()
   if (error || !order || order.user_id !== user.id) {
-    throw new Error('Unauthorized')
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   }
   return orderService.generatePaymentToken(orderNumber)
 }
@@ -156,10 +150,9 @@ export async function checkPaymentStatusAction(orderNumber: string) {
     .eq('order_number', orderNumber)
     .single()
   if (error || !order) {
-    throw new Error('Pesanan tidak ditemukan')
+    return fail(ApiErrorCode.NOT_FOUND, 'Pesanan tidak ditemukan')
   }
 
-  // Check if caller is admin or order owner
   const { data: profile } = await supabase
     .from('profiles')
     .select('role')
@@ -168,7 +161,7 @@ export async function checkPaymentStatusAction(orderNumber: string) {
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'staff'
   if (!isAdmin && order.user_id !== user.id) {
-    throw new Error('Unauthorized')
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   }
 
   return paymentSyncService.syncOrderPayment(orderNumber)
@@ -183,367 +176,152 @@ export async function createSecureOrderAction(params: CreateOrderParams) {
   const { user, supabase } = await requireAuth()
 
   if (user.id !== params.userId) {
-    return fail(ERROR_CODES.UNAUTHORIZED, 'Unauthorized')
+    return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
   }
 
-  // Idempotency / Double-Submit Lock (Database-backed)
-  // Clean up any stale locks (TTL 5 mins) before trying to acquire a new one
-  await supabase.rpc('cleanup_checkout_locks')
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: lockError } = await (supabase.from as any)('checkout_locks').insert({
-    user_id: user.id,
+  const allowed = await enforceServerRateLimit({
+    key: `user:${user.id}`,
+    route: 'checkout_order',
+    maxRequests: 5,
+    windowSec: 60,
+    failClosed: true,
   })
-  if (lockError) {
-    return fail(ERROR_CODES.CHECKOUT_IN_PROGRESS, 'Sedang memproses pesanan Anda. Silakan tunggu.')
+  if (!allowed) {
+    return fail(
+      'RATE_LIMITED',
+      'Terlalu banyak percobaan checkout. Silakan tunggu 1 menit lalu coba lagi.'
+    )
+  }
+
+  return checkoutOrderService.createSecureOrder(supabase, user.id, params)
+}
+
+export async function getOrderReturnRequestAction(orderId: string) {
+  const { user, supabase } = await requireAuth()
+  if (!orderId || typeof orderId !== 'string') {
+    return fail(ApiErrorCode.VALIDATION_ERROR, 'Order ID tidak valid')
   }
 
   try {
-    // Verify shipping cost server-side
-    // 1 & 2. Get address, cart, payment fee configs, and settings concurrently
-    const [addressRes, cartRes, feeConfigsRes, settingsRes] = await Promise.all([
-      supabase
-        .from('user_addresses')
-        .select('id, zone_id, country_code, postal_code, full_address, province_name')
-        .eq('id', params.addressId)
-        .eq('user_id', user.id)
-        .single(),
-      supabase
-        .from('carts')
-        .select(
-          'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, products(weight_gram)))'
-        )
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (supabase.from as any)('payment_fee_config').select('*').eq('is_active', true),
-      supabase
-        .from('site_settings')
-        .select('key, value')
-        .in('key', ['enable_malaysia_shipping', 'myr_exchange_rate']),
+    const [{ data: order }, { data: profile }] = await Promise.all([
+      supabase.from('orders').select('user_id').eq('id', orderId).maybeSingle(),
+      supabase.from('profiles').select('role').eq('id', user.id).maybeSingle(),
     ])
-
-    const address = addressRes.data
-    const userCart = cartRes.data
-
-    if (!address || !address.zone_id) {
-      return fail(ERROR_CODES.INVALID_ADDRESS, 'Invalid address or missing shipping zone')
+    const isAdmin = profile?.role === 'admin' || profile?.role === 'staff'
+    if (!order || (!isAdmin && order.user_id !== user.id)) {
+      return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
     }
 
-    const isMalaysia = address.country_code === 'MY'
-
-    // Check Malaysia shipping availability
-    if (isMalaysia) {
-      const enableMalaysia = settingsRes.data?.find((s) => s.key === 'enable_malaysia_shipping')?.value
-      if (enableMalaysia === 'false') {
-        return fail(ERROR_CODES.INVALID_SHIPPING, 'Pengiriman ke Malaysia saat ini sedang dinonaktifkan')
-      }
-
-      const postalCheck = validateMalaysiaStatePostalCodeMatch(
-        address.province_name || '',
-        address.postal_code || ''
-      )
-      if (!postalCheck.valid) {
-        return fail(
-          ERROR_CODES.INVALID_ADDRESS,
-          postalCheck.errorMessage || 'Poskod Malaysia tidak valid untuk negeri yang dipilih'
-        )
-      }
-
-      if (hasPoBoxAddress(address.full_address || '')) {
-        return fail(
-          ERROR_CODES.INVALID_ADDRESS,
-          'Alamat P.O. Box tidak didukung untuk pengiriman internasional'
-        )
-      }
-
-      if (params.paymentChannel?.toUpperCase() !== 'QRIS') {
-        return fail(
-          ERROR_CODES.VALIDATION_ERROR,
-          'Pembayaran untuk pengiriman ke Malaysia hanya mendukung QRIS / DuitNow'
-        )
-      }
-    }
-
-    const cartItems = Array.isArray(userCart?.cart_items) ? userCart.cart_items : []
-
-    if (cartItems.length === 0) {
-      return fail(ERROR_CODES.EMPTY_CART, 'Keranjang belanja kosong')
-    }
-
-    const totalWeight = calculateCartWeight(cartItems as CartItemWithWeight[])
-
-    // 3 & 4. Validate and get shipping rate
-    const selectedRate = await validateAndGetShippingRate(address.zone_id, totalWeight, params)
-
-    if (!selectedRate) {
-      return fail(ERROR_CODES.INVALID_SHIPPING, 'Invalid shipping method selected')
-    }
-
-    // TOCTOU Mitigation: Re-verify cart state right before ordering
-    const cartResCheck = await supabase
-      .from('carts')
-      .select(
-        'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, products(weight_gram)))'
-      )
-      .eq('user_id', user.id)
+    const { data, error } = await supabase
+      .from('return_requests')
+      .select('*')
+      .eq('order_id', orderId)
       .maybeSingle()
 
-    const newCartItems = Array.isArray(cartResCheck.data?.cart_items)
-      ? cartResCheck.data.cart_items
-      : []
-    const newTotalWeight = calculateCartWeight(newCartItems as CartItemWithWeight[])
+    if (error) throw error
+    return ok(data)
+  } catch (err) {
+    safeLogError('getOrderReturnRequestAction failed', err, { orderId })
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal mengambil status retur')
+  }
+}
 
-    // TOCTOU Fix: Verify item identities and quantities match
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const extractSort = (items: any[]) =>
-      items
-        .map((i) => ({ id: i.variant_id, q: i.quantity }))
-        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
-    const originalItemsStr = JSON.stringify(extractSort(cartItems))
-    const newItemsStr = JSON.stringify(extractSort(newCartItems))
+export async function getReorderVariantsStockAction(variantIds: string[]) {
+  const { supabase } = await requireAuth()
+  const cleanIds = Array.isArray(variantIds)
+    ? Array.from(new Set(variantIds.filter((id) => typeof id === 'string' && id.trim().length > 0))).slice(0, 50)
+    : []
 
-    if (totalWeight !== newTotalWeight || originalItemsStr !== newItemsStr) {
-      return fail(
-        ERROR_CODES.CART_CHANGED,
-        'Keranjang Anda telah berubah. Silakan ulangi proses checkout.'
+  if (cleanIds.length === 0) return ok([])
+
+  try {
+    const { data, error } = await supabase
+      .from('product_variants')
+      .select(
+        'id, price, compare_price, price_myr, compare_price_myr, stock, stock_my, sku, name, is_active, products(name, slug, is_active, product_images(url, is_primary))'
       )
+      .in('id', cleanIds)
+
+    if (error) throw error
+    return ok(data || [])
+  } catch (err) {
+    safeLogError('getReorderVariantsStockAction failed', err)
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal memeriksa stok produk')
+  }
+}
+
+export async function getPaidOrderInvoiceAction(orderNumber: string) {
+  const { user, supabase } = await requireAuth()
+  if (!orderNumber || typeof orderNumber !== 'string') {
+    return fail(ApiErrorCode.VALIDATION_ERROR, 'Nomor pesanan tidak valid')
+  }
+
+  try {
+    const [{ data: order }, { data: profile }] = await Promise.all([
+      supabase.from('orders').select('user_id, status').eq('order_number', orderNumber).maybeSingle(),
+      supabase.from('profiles').select('role').eq('id', user.id).maybeSingle(),
+    ])
+    const isAdmin = profile?.role === 'admin' || profile?.role === 'staff'
+    if (!order || (!isAdmin && order.user_id !== user.id)) {
+      return fail(ApiErrorCode.UNAUTHORIZED, 'Unauthorized')
     }
 
-    // 5. Server-Side Recalculation of Payment Fee (including active flash sales)
-    const nowIso = new Date().toISOString()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const variantIds = (newCartItems as any[]).map((ci) => ci.variant_id).filter(Boolean)
-    interface ActiveFlashItem {
-      variant_id: string
-      sale_price: number | string | null
-      sale_price_myr?: number | string | null
-      quota: number | null
-      sold_count: number | null
-      flash_sales?: {
-        target_market?: string | null
-      } | null
+    const { data: invoiceRes, error } = await supabase.functions.invoke('generate-invoice', {
+      body: { order_number: orderNumber },
+    })
+
+    if (error || !invoiceRes?.success || !invoiceRes?.data?.html) {
+      return fail(ApiErrorCode.INTERNAL_ERROR, 'Invoice belum tersedia dari server')
     }
-    let activeFlashItems: ActiveFlashItem[] = []
-    if (variantIds.length > 0) {
-      const { data: fData } = await supabase
-        .from('flash_sale_items')
+
+    return ok({ html: String(invoiceRes.data.html) })
+  } catch (err) {
+    safeLogError('getPaidOrderInvoiceAction failed', err, { orderNumber })
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal memuat invoice')
+  }
+}
+
+export async function getCheckoutAuxiliaryDataAction(variantIds: string[]) {
+  const { supabase } = await requireAuth()
+  const cleanIds = Array.isArray(variantIds)
+    ? Array.from(new Set(variantIds.filter((id) => typeof id === 'string' && id.trim().length > 0))).slice(0, 50)
+    : []
+
+  try {
+    const now = new Date().toISOString()
+    const [vouchersRes, variantsRes] = await Promise.all([
+      supabase
+        .from('vouchers')
         .select(
-          'variant_id, sale_price, sale_price_myr, quota, sold_count, flash_sales!inner(is_active, starts_at, ends_at, target_market)'
+          'id, code, name, currency, discount_type, value, max_discount, min_purchase, starts_at, expires_at, usage_limit, usage_per_user, used_count, is_active, applicable_countries, created_at'
         )
-        .in('variant_id', variantIds)
-        .eq('flash_sales.is_active', true)
-        .lte('flash_sales.starts_at', nowIso)
-        .gt('flash_sales.ends_at', nowIso)
-      activeFlashItems = (fData || []) as unknown as ActiveFlashItem[]
-    }
+        .eq('is_active', true)
+        .eq('is_hidden', false)
+        .lte('starts_at', now)
+        .gte('expires_at', now)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      cleanIds.length > 0
+        ? supabase
+            .from('product_variants')
+            .select('id, weight_gram, products (weight_gram)')
+            .in('id', cleanIds)
+        : Promise.resolve({ data: [], error: null }),
+    ])
 
-    const exchangeRate = parseMyrExchangeRate(
-      settingsRes.data?.find((s) => s.key === 'myr_exchange_rate')?.value
+    if (vouchersRes.error) throw vouchersRes.error
+    if (variantsRes.error) throw variantsRes.error
+
+    const availableVouchers = (vouchersRes.data || []).filter(
+      (v) => v.usage_limit === null || v.usage_limit === undefined || v.used_count < v.usage_limit
     )
 
-    const orderCountry = isMalaysia ? 'MY' : 'ID'
-
-    if (isMalaysia) {
-      let serverSubtotalMyr = 0
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      for (const ci of newCartItems as any[]) {
-        const pv = ci.product_variants
-        const regularPriceMyr = pv?.price_myr != null ? Number(pv.price_myr) : null
-        if (regularPriceMyr == null || regularPriceMyr <= 0) {
-          return fail(
-            ERROR_CODES.PRODUCT_UNAVAILABLE_MY,
-            'Salah satu produk di keranjang belum tersedia untuk pengiriman Malaysia.'
-          )
-        }
-        if (typeof pv?.stock_my === 'number' && pv.stock_my < (ci.quantity || 1)) {
-          return fail(
-            ERROR_CODES.STOCK_INSUFFICIENT,
-            'Stok Malaysia untuk salah satu produk tidak mencukupi.'
-          )
-        }
-
-        const flash = activeFlashItems.find(
-          (f) =>
-            f.variant_id === ci.variant_id &&
-            (f.quota === 0 ||
-              (f.quota != null &&
-                f.sold_count != null &&
-                f.sold_count + (ci.quantity || 1) <= f.quota)) &&
-            (!f.flash_sales?.target_market ||
-              f.flash_sales.target_market === 'ALL' ||
-              f.flash_sales.target_market === 'MY') &&
-            f.sale_price_myr != null &&
-            Number(f.sale_price_myr) > 0
-        )
-
-        const unitPriceMyr =
-          flash?.sale_price_myr != null && Number(flash.sale_price_myr) > 0
-            ? Number(flash.sale_price_myr)
-            : regularPriceMyr
-        serverSubtotalMyr = Number(
-          (serverSubtotalMyr + unitPriceMyr * (ci.quantity || 1)).toFixed(2)
-        )
-      }
-
-      let serverDiscountMyr = 0
-      if (params.voucherCode && params.voucherCode.trim()) {
-        try {
-          const { data: vData } = await supabase.rpc('validate_voucher', {
-            p_code: params.voucherCode.trim(),
-            p_subtotal: serverSubtotalMyr,
-            p_user_id: user.id,
-            p_country_code: 'MY',
-          })
-          const vObj = vData as Record<string, unknown> | null
-          if (vObj && typeof vObj === 'object' && vObj.valid) {
-            serverDiscountMyr = Number(vObj.discount_amount) || 0
-          }
-        } catch {
-          // Fallback: discount remains 0 if voucher validation fails
-        }
-      }
-
-      const shippingCostMyr =
-        selectedRate.price_myr != null && Number(selectedRate.price_myr) >= 0
-          ? Number(selectedRate.price_myr)
-          : Number((selectedRate.price / exchangeRate).toFixed(2))
-
-      let serverPaymentFeeMyr = 0
-      const baseAmountMyr = Math.max(0, serverSubtotalMyr - serverDiscountMyr + shippingCostMyr)
-      if (params.paymentChannel && feeConfigsRes.data) {
-        const channelConfig = (feeConfigsRes.data as Array<Record<string, unknown>>).find(
-          (c) => String(c.channel_code || '').toUpperCase() === params.paymentChannel?.toUpperCase()
-        )
-        if (channelConfig) {
-          let feeMyr = 0
-          if (channelConfig.fee_type === 'flat') {
-            feeMyr = Number(((Number(channelConfig.fee_flat) || 0) / exchangeRate).toFixed(2))
-          } else if (channelConfig.fee_type === 'percentage') {
-            feeMyr = Number(
-              (baseAmountMyr * ((Number(channelConfig.fee_percentage) || 0) / 100)).toFixed(2)
-            )
-          } else if (channelConfig.fee_type === 'flat_and_percentage') {
-            feeMyr = Number(
-              (
-                (Number(channelConfig.fee_flat) || 0) / exchangeRate +
-                baseAmountMyr * ((Number(channelConfig.fee_percentage) || 0) / 100)
-              ).toFixed(2)
-            )
-          }
-          serverPaymentFeeMyr = Math.max(0, feeMyr)
-        }
-      }
-
-      const totalMyr = Math.max(0, Number((baseAmountMyr + serverPaymentFeeMyr).toFixed(2)))
-      const calculatedTotalAmount = Math.round(totalMyr * exchangeRate)
-
-      if (calculatedTotalAmount > QRIS_MAX_AMOUNT_IDR) {
-        return fail(
-          ERROR_CODES.QRIS_LIMIT_EXCEEDED,
-          'Total transaksi melebihi batas regulasi QRIS Antarnegara (Rp 10.000.000). Silakan bagi menjadi 2 pesanan.'
-        )
-      }
-
-      const secureParams = {
-        ...params,
-        shippingCost: Math.round(shippingCostMyr * exchangeRate),
-        shippingCostMyr,
-        paymentFee: Math.round(serverPaymentFeeMyr * exchangeRate),
-        paymentFeeMyr: serverPaymentFeeMyr,
-        paymentChannel: params.paymentChannel,
-      }
-
-      return await orderService.createOrder(secureParams)
-    }
-
-    // Indonesia (IDR) flow
-    let serverSubtotal = 0
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const ci of newCartItems as any[]) {
-      const pv = ci.product_variants
-      const flash = activeFlashItems.find(
-        (f) =>
-          f.variant_id === ci.variant_id &&
-          (f.quota === 0 ||
-            (f.quota != null &&
-              f.sold_count != null &&
-              f.sold_count + (ci.quantity || 1) <= f.quota)) &&
-          (!f.flash_sales?.target_market ||
-            f.flash_sales.target_market === 'ALL' ||
-            f.flash_sales.target_market === orderCountry)
-      )
-      const unitPrice = flash?.sale_price != null ? Number(flash.sale_price) : Number(pv?.price) || 0
-      serverSubtotal += unitPrice * (ci.quantity || 1)
-    }
-
-    let serverDiscount = 0
-    if (params.voucherCode && params.voucherCode.trim()) {
-      try {
-        const { data: vData } = await supabase.rpc('validate_voucher', {
-          p_code: params.voucherCode.trim(),
-          p_subtotal: serverSubtotal,
-          p_user_id: user.id,
-          p_country_code: 'ID',
-        })
-        const vObj = vData as Record<string, unknown> | null
-        if (vObj && typeof vObj === 'object' && vObj.valid) {
-          serverDiscount = Number(vObj.discount_amount) || 0
-        }
-      } catch {
-        // Fallback: discount remains 0 if voucher validation fails
-      }
-    }
-
-    let serverPaymentFee = 0
-    if (params.paymentChannel && feeConfigsRes.data) {
-      const channelConfig = (feeConfigsRes.data as Array<Record<string, unknown>>).find(
-        (c) => String(c.channel_code || '').toUpperCase() === params.paymentChannel?.toUpperCase()
-      )
-      if (channelConfig) {
-        const baseAmount = Math.max(0, serverSubtotal - serverDiscount + selectedRate.price)
-        let fee = 0
-        if (channelConfig.fee_type === 'flat') {
-          fee = Number(channelConfig.fee_flat) || 0
-        } else if (channelConfig.fee_type === 'percentage') {
-          fee = Math.round(baseAmount * ((Number(channelConfig.fee_percentage) || 0) / 100))
-        } else if (channelConfig.fee_type === 'flat_and_percentage') {
-          fee =
-            (Number(channelConfig.fee_flat) || 0) +
-            Math.round(baseAmount * ((Number(channelConfig.fee_percentage) || 0) / 100))
-        }
-        serverPaymentFee = Math.max(0, fee)
-      }
-    }
-
-    const calculatedTotalAmount = Math.max(
-      0,
-      serverSubtotal - serverDiscount + selectedRate.price + serverPaymentFee
-    )
-
-    // Check QRIS transaction limit
-    if (params.paymentChannel?.toUpperCase() === 'QRIS' && calculatedTotalAmount > QRIS_MAX_AMOUNT_IDR) {
-      return fail(
-        ERROR_CODES.QRIS_LIMIT_EXCEEDED,
-        'Total transaksi melebihi batas regulasi QRIS Antarnegara (Rp 10.000.000). Silakan bagi menjadi 2 pesanan.'
-      )
-    }
-
-    // 6. Override the client-provided cost with the server-calculated cost and payment fee
-    const secureParams = {
-      ...params,
-      shippingCost: selectedRate.price,
-      paymentFee: serverPaymentFee,
-      paymentChannel: params.paymentChannel,
-    }
-
-    // Proceed with creating the order
-    return await orderService.createOrder(secureParams)
-  } finally {
-    // Release the lock
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase.from as any)('checkout_locks')
-      .delete()
-      .eq('user_id', user.id)
+    return ok({
+      availableVouchers,
+      variantDetails: variantsRes.data || [],
+    })
+  } catch (err) {
+    safeLogError('getCheckoutAuxiliaryDataAction failed', err)
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal memuat data checkout')
   }
 }

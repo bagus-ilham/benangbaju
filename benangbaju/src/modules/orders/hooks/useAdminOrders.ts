@@ -64,10 +64,10 @@ export function useAdminUpdateTrackingNumber() {
   })
 }
 
-export function useAdminReturnRequests() {
+export function useAdminReturnRequests(page = 1, limit = 50) {
   return useQuery({
-    queryKey: ['admin', 'return-requests'],
-    queryFn: () => adminGetReturnRequestsAction(),
+    queryKey: ['admin', 'return-requests', page, limit],
+    queryFn: () => adminGetReturnRequestsAction(page, limit),
   })
 }
 

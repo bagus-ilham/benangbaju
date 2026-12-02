@@ -1,22 +1,14 @@
-'use client'
+import React from 'react'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import { SmartLink as Link } from '@/shared/components/SmartLink'
+import { Button } from '@/shared/components/Button'
+import { HandDrawnIcon, type HandDrawnIconName } from '@/shared/components/HandDrawnIcon'
+import { CaraBelanjaFaq } from './CaraBelanjaFaq'
+import type { Market } from '@/shared/stores/marketStore'
 
-import React, { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import {
-  SmartLink as Link,
-  PageHero,
-  PageContainer,
-  Button,
-  HandDrawnIcon,
-  type HandDrawnIconName,
-} from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
-import { cn } from '@/lib/utils'
-
-export function CaraBelanjaClient(): React.JSX.Element {
-  const market = useMarket()
+export function CaraBelanjaContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
-  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0)
 
   const steps: Array<{
     handDrawnName: HandDrawnIconName
@@ -125,7 +117,6 @@ export function CaraBelanjaClient(): React.JSX.Element {
         <div className="relative pl-6 sm:pl-8 border-l-2 border-dashed border-brand-blue-stroke space-y-6">
           {steps.map((step, index) => (
             <div key={index} className="relative">
-              {/* Step Number Node */}
               <div className="absolute -left-[37px] sm:-left-[45px] top-6 w-6 h-6 rounded-full bg-brand-plum text-brand-cream text-[11px] font-sans font-bold flex items-center justify-center ring-4 ring-brand-cream">
                 {index + 1}
               </div>
@@ -147,60 +138,11 @@ export function CaraBelanjaClient(): React.JSX.Element {
           ))}
         </div>
 
-        {/* FAQ Accordion */}
-        <div className="space-y-4 pt-2">
-          <div className="space-y-1">
-            <span className="inline-block text-sm font-accent font-bold text-brand-blue-text">
-              FAQ
-            </span>
-            <h2 className="text-xl font-serif font-semibold tracking-tight text-brand-plum">
-              {isMY ? 'Frequently Asked Questions' : 'Pertanyaan yang Sering Diajukan'}
-            </h2>
-          </div>
-
-          <div className="space-y-2.5">
-            {faqs.map((faq, idx) => {
-              const isOpen = openFaqIdx === idx
-              return (
-                <div
-                  key={idx}
-                  className="bg-brand-card border border-brand-plum/12 rounded-2xl overflow-hidden shadow-2xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                    className="w-full flex items-center justify-between px-5 py-4 text-left text-xs sm:text-sm font-sans font-semibold text-brand-plum hover:bg-brand-gold/25 transition-colors cursor-pointer gap-3"
-                    aria-expanded={isOpen}
-                  >
-                    <span>{faq.q}</span>
-                    <HandDrawnIcon
-                      name="chevron-down"
-                      className={cn(
-                        'w-4 h-4 shrink-0 text-brand-plum/60 transition-transform duration-200',
-                        isOpen && 'rotate-180 text-brand-plum'
-                      )}
-                    />
-                  </button>
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="overflow-hidden"
-                      >
-                        <p className="px-5 pb-4 text-xs text-neutral-600 leading-relaxed border-t border-brand-plum/8 pt-3">
-                          {faq.a}
-                        </p>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )
-            })}
-          </div>
-        </div>
+        {/* Interactive FAQ Leaf Client Component */}
+        <CaraBelanjaFaq
+          title={isMY ? 'Frequently Asked Questions' : 'Pertanyaan yang Sering Diajukan'}
+          faqs={faqs}
+        />
 
         {/* Action Button */}
         <div className="text-center pt-2">

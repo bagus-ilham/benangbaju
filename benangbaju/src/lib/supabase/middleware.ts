@@ -1,5 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { sanitizeSafeRedirect } from '@/lib/utils/validation'
+import { safeLogError } from '@/lib/logger'
 
 // Cache for database-driven redirects
 // Max size prevents unbounded memory growth in long-lived server processes
@@ -46,10 +48,11 @@ export async function updateSession(request: NextRequest): Promise<NextResponse<
   }
 
   const buildRedirectTarget = (target: string): URL => {
-    if (target.startsWith('http://') || target.startsWith('https://')) {
-      return new URL(target)
-    }
-    return new URL(target.startsWith('/') ? target : `/${target}`, request.nextUrl.origin)
+    const safePath = sanitizeSafeRedirect(
+      target.startsWith('/') ? target : `/${target}`,
+      request.nextUrl.origin
+    )
+    return new URL(safePath, request.nextUrl.origin)
   }
 
   // Database-driven redirects check with cache
@@ -97,7 +100,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse<
         })
       }
     } catch (error) {
-      console.error('Redirect check error:', error)
+      safeLogError('Redirect check error:', error)
     }
   }
 
@@ -117,8 +120,11 @@ export async function updateSession(request: NextRequest): Promise<NextResponse<
     return NextResponse.redirect(url)
   }
 
-  // Admin routes: redirect if not admin
-  if (request.nextUrl.pathname.startsWith('/admin')) {
+  // Admin & internal API docs routes: redirect if not admin
+  if (
+    request.nextUrl.pathname.startsWith('/admin') ||
+    (process.env.NODE_ENV === 'production' && request.nextUrl.pathname.startsWith('/api-docs'))
+  ) {
     if (!user) {
       const url = request.nextUrl.clone()
       url.pathname = '/masuk'
@@ -134,7 +140,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse<
       .single()
 
     if (profileError) {
-      console.error('[Middleware] Admin role check failed:', profileError.message, 'User:', user.id)
+      safeLogError('[Middleware] Admin role check failed:', profileError, { userId: user.id })
     }
 
     const role = profile?.role?.trim()?.toLowerCase()
@@ -158,12 +164,9 @@ export async function updateSession(request: NextRequest): Promise<NextResponse<
   const isAuthPage = authPaths.some((path) => request.nextUrl.pathname.startsWith(path))
 
   if (isAuthPage && user) {
-    let redirect = request.nextUrl.searchParams.get('redirect') || '/'
-    // Safe redirect validation: must start with / and not //
-    if (!redirect.startsWith('/') || redirect.startsWith('//')) {
-      redirect = '/'
-    }
-    return NextResponse.redirect(new URL(redirect, request.nextUrl.origin))
+    const rawRedirect = request.nextUrl.searchParams.get('redirect') || '/'
+    const safeRedirect = sanitizeSafeRedirect(rawRedirect, request.nextUrl.origin)
+    return NextResponse.redirect(new URL(safeRedirect, request.nextUrl.origin))
   }
 
   return supabaseResponse

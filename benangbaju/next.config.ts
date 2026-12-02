@@ -1,16 +1,37 @@
 import type { NextConfig } from 'next'
 
+const isProduction = process.env.NODE_ENV === 'production'
+
+let supabaseHostname: string | null = null
+let supabaseOrigin: string | null = null
+if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  try {
+    const parsed = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL)
+    supabaseHostname = parsed.hostname
+    supabaseOrigin = parsed.origin
+  } catch {
+    supabaseHostname = null
+    supabaseOrigin = null
+  }
+}
+
 const remotePatterns: import('next/dist/shared/lib/image-config').RemotePattern[] = [
   {
     protocol: 'https',
-    hostname: process.env.NEXT_PUBLIC_SUPABASE_URL
-      ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
-      : 'jwvbzuoatffoxaahdwdx.supabase.co',
+    hostname: '*.supabase.co',
     pathname: '/storage/v1/object/public/**',
   },
 ]
 
-if (process.env.NODE_ENV === 'development') {
+if (supabaseHostname && !supabaseHostname.endsWith('.supabase.co')) {
+  remotePatterns.unshift({
+    protocol: 'https',
+    hostname: supabaseHostname,
+    pathname: '/storage/v1/object/public/**',
+  })
+}
+
+if (!isProduction) {
   remotePatterns.unshift({
     protocol: 'http',
     hostname: '127.0.0.1',
@@ -30,6 +51,57 @@ remotePatterns.push({
   hostname: 'benangbaju-cdn.bagusilham74.workers.dev',
   pathname: '/**',
 })
+
+const scriptSrcDirectives = [
+  "'self'",
+  "'unsafe-inline'",
+  ...(isProduction ? [] : ["'unsafe-eval'"]),
+  'https://sandbox.doku.com',
+  'https://doku.com',
+  'https://jokul.doku.com',
+  'https://staging.doku.com',
+  'https://static.cloudflareinsights.com',
+  'https://vercel.live',
+  'https://vercel.com',
+  'https://accounts.google.com/gsi/client',
+  'https://www.googletagmanager.com',
+  'https://www.google-analytics.com',
+].join(' ')
+
+const imgSrcDirectives = [
+  "'self'",
+  'data:',
+  'blob:',
+  ...(supabaseOrigin ? [supabaseOrigin] : []),
+  'https://*.supabase.co',
+  'https://cdn.benangbaju.com',
+  'https://benangbaju-cdn.bagusilham74.workers.dev',
+  'https://lh3.googleusercontent.com',
+  'https://sandbox.doku.com',
+  'https://doku.com',
+  'https://jokul.doku.com',
+  'https://staging.doku.com',
+  'https://www.googletagmanager.com',
+  'https://www.google-analytics.com',
+].join(' ')
+
+const connectSrcDirectives = [
+  "'self'",
+  'https://*.supabase.co',
+  'wss://*.supabase.co',
+  ...(supabaseOrigin ? [supabaseOrigin] : []),
+  'https://sandbox.doku.com',
+  'https://doku.com',
+  'https://jokul.doku.com',
+  'https://staging.doku.com',
+  'https://static.cloudflareinsights.com',
+  'https://vercel.live',
+  'https://vercel.com',
+  'https://accounts.google.com/gsi/',
+  'https://www.googletagmanager.com',
+  'https://www.google-analytics.com',
+  'https://region1.google-analytics.com',
+].join(' ')
 
 const nextConfig: NextConfig = {
   images: {
@@ -80,19 +152,15 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value:
-              `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://static.cloudflareinsights.com https://vercel.live https://vercel.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://accounts.google.com/gsi/style; img-src 'self' data: blob: ${process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : 'https://jwvbzuoatffoxaahdwdx.supabase.co'} https://cdn.benangbaju.com https://benangbaju-cdn.bagusilham74.workers.dev https://lh3.googleusercontent.com https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://static.cloudflareinsights.com https://vercel.live https://vercel.com https://accounts.google.com/gsi/; frame-src 'self' https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://vercel.live https://vercel.com https://accounts.google.com/gsi/;`
-                .replace(/\s+/g, ' ')
-                .trim(),
+            value: `default-src 'self'; script-src ${scriptSrcDirectives}; style-src 'self' 'unsafe-inline' https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://accounts.google.com/gsi/style; img-src ${imgSrcDirectives}; connect-src ${connectSrcDirectives}; frame-src 'self' https://sandbox.doku.com https://doku.com https://jokul.doku.com https://staging.doku.com https://vercel.live https://vercel.com https://accounts.google.com/gsi/;`
+              .replace(/\s+/g, ' ')
+              .trim(),
           },
         ],
       },
     ]
   },
   cacheComponents: true,
-  experimental: {
-    viewTransition: true,
-  },
 }
 
 export default nextConfig

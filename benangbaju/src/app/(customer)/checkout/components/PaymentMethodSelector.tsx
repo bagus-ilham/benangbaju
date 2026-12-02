@@ -23,40 +23,13 @@ interface PaymentMethodSelectorProps {
   countryCode?: string
 }
 
-export function calculateChannelFee(
-  config: PaymentFeeConfig,
-  baseAmount: number
-): number {
-  if (!config) return 0
-  let fee = 0
-  if (config.fee_type === 'flat') {
-    fee = config.fee_flat
-  } else if (config.fee_type === 'percentage') {
-    fee = Math.round(baseAmount * (config.fee_percentage / 100))
-  } else if (config.fee_type === 'flat_and_percentage') {
-    fee = config.fee_flat + Math.round(baseAmount * (config.fee_percentage / 100))
-  }
-  return Math.max(0, fee)
-}
+import {
+  calculateChannelFeeIdr,
+  calculateChannelFeeMyr,
+} from '@/lib/utils/pricing'
 
-export function calculateChannelFeeMyr(
-  config: PaymentFeeConfig,
-  baseAmountMyr: number,
-  exchangeRate = DEFAULT_MYR_EXCHANGE_RATE
-): number {
-  if (!config) return 0
-  let feeMyr = 0
-  if (config.fee_type === 'flat') {
-    feeMyr = Number((config.fee_flat / exchangeRate).toFixed(2))
-  } else if (config.fee_type === 'percentage') {
-    feeMyr = Number((baseAmountMyr * (config.fee_percentage / 100)).toFixed(2))
-  } else if (config.fee_type === 'flat_and_percentage') {
-    feeMyr = Number(
-      (config.fee_flat / exchangeRate + baseAmountMyr * (config.fee_percentage / 100)).toFixed(2)
-    )
-  }
-  return Math.max(0, feeMyr)
-}
+export const calculateChannelFee = calculateChannelFeeIdr
+export { calculateChannelFeeMyr }
 
 const CHANNEL_ALIAS_MAP: Record<string, string> = {
   QRIS: 'QRIS',

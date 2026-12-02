@@ -63,28 +63,32 @@ export async function adminBatchUpdateVariantsAction(updates: import('./types').
   if (!res.success) throw new Error(res.error?.message)
 }
 
-export async function adminQuickUpdateVariantStockAction(variantId: string, stock: number) {
+export async function adminQuickUpdateVariantStockAction(
+  variantId: string,
+  stock: number,
+  market: 'ID' | 'MY' = 'ID'
+) {
   const { supabase } = await requireAdmin()
   const safeStock = Math.max(0, Math.floor(Number(stock) || 0))
+  const safeMarket: 'ID' | 'MY' = market === 'MY' ? 'MY' : 'ID'
 
-  const { data: currentVar } = await supabase
-    .from('product_variants')
-    .select('stock')
-    .eq('id', variantId)
-    .single()
-
-  const oldStock = currentVar?.stock ?? 0
-
-  const { error } = await supabase
-    .from('product_variants')
-    .update({ stock: safeStock })
-    .eq('id', variantId)
+  // Atomic RPC with FOR UPDATE lock, stock_mutations ledger, and admin_activity_logs
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: rpcRes, error } = await (supabase.rpc as any)('admin_quick_update_variant_stock', {
+    p_variant_id: variantId,
+    p_new_stock: safeStock,
+    p_market: safeMarket,
+  })
 
   if (error) throw new Error(error.message)
+  if (!rpcRes || rpcRes.success !== true) {
+    throw new Error(rpcRes?.message || 'Gagal memperbarui stok varian')
+  }
 
+  const oldStock = Number(rpcRes.data?.old_stock ?? 0)
   if (oldStock <= 0 && safeStock > 0) {
     const { checkAndDispatchStockNotifications } = await import('./inventory.repository')
-    await checkAndDispatchStockNotifications(supabase, variantId, safeStock, 'ID')
+    await checkAndDispatchStockNotifications(supabase, variantId, safeStock, safeMarket)
   }
 
   const { revalidateTag } = await import('next/cache')

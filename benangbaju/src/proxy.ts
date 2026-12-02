@@ -1,22 +1,21 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
-
 import { createServerClient } from '@supabase/ssr'
+import { extractTrustedClientIp } from '@/lib/rate-limit'
 
 async function checkRateLimit(
   request: NextRequest,
   ip: string,
   route: string,
   maxRequests: number,
-  windowSec: number
+  windowSec: number,
+  failClosed = false
 ): Promise<boolean> {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     console.warn(
       'SUPABASE_SERVICE_ROLE_KEY is missing. Rate limiting requires service role to operate securely.'
     )
-    // If we fail open here, we lose rate limit protection but keep app running.
-    // For strict security, we could return false (fail close).
-    return true
+    return !failClosed
   }
 
   const supabase = createServerClient(
@@ -39,7 +38,7 @@ async function checkRateLimit(
 
   if (error) {
     console.error('Rate limit error:', error)
-    return true // fail open
+    return !failClosed
   }
 
   return data === true
@@ -63,11 +62,7 @@ async function timingSafeEqual(a: string, b: string): Promise<boolean> {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
 
-  const getClientIp = (req: NextRequest) =>
-    req.headers.get('x-real-ip') ||
-    req.headers.get('cf-connecting-ip') ||
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    'unknown'
+  const getClientIp = (req: NextRequest) => extractTrustedClientIp(req.headers)
 
   // Rate limiting for authentication routes
   const authPaths = ['/masuk', '/daftar', '/lupa-password', '/reset-password']
@@ -76,10 +71,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     pathname === '/auth/callback' ||
     pathname === '/api/auth/callback'
   ) {
-    // Skip rate limiting in local development
-    if (process.env.NODE_ENV !== 'development') {
+    // Skip rate limiting in local development / tests
+    if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
       const ip = getClientIp(request)
-      const allowed = await checkRateLimit(request, ip, 'auth', 15, 60) // 15 requests per minute
+      const allowed = await checkRateLimit(request, ip, 'auth', 15, 60, true) // fail-closed in prod
 
       if (!allowed) {
         if (pathname.startsWith('/api/')) {

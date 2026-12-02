@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useMarketStore, type Market } from '@/shared/stores/marketStore'
 import { useHydrated } from '@/shared/hooks/useHydrated'
@@ -58,6 +59,7 @@ export function MarketSwitcher({
   isTransparentHome = false,
   className,
 }: MarketSwitcherProps): React.JSX.Element {
+  const router = useRouter()
   const isHydrated = useHydrated()
   const { market, setMarket } = useMarketStore()
   const [isOpen, setIsOpen] = useState(false)
@@ -91,6 +93,7 @@ export function MarketSwitcher({
   const handleSelect = (selectedMarket: Market) => {
     setMarket(selectedMarket)
     setIsOpen(false)
+    router.refresh()
   }
 
   if (variant === 'full') {

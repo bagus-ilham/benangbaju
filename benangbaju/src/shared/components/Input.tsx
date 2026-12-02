@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { useMarket } from '@/shared/stores/marketStore'
 import { cn } from '@/lib/utils'
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -32,6 +33,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const errorId = `${inputId}-error`
     const helperId = `${inputId}-helper`
 
+    const market = useMarket()
+    const isMY = market === 'MY'
     const [showPassword, setShowPassword] = useState(false)
     const isPasswordInput = type === 'password'
     const currentType = isPasswordInput ? (showPassword ? 'text' : 'password') : type
@@ -42,9 +45,16 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         <button
           type="button"
           onClick={() => setShowPassword((prev) => !prev)}
-          className="text-neutral-400 hover:text-brand-plum transition-colors focus:outline-none p-1 cursor-pointer"
-          tabIndex={-1}
-          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+          className="text-neutral-500 hover:text-brand-plum transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-plum/40 rounded-md p-1 cursor-pointer"
+          aria-label={
+            showPassword
+              ? isMY
+                ? 'Hide password'
+                : 'Sembunyikan kata sandi'
+              : isMY
+                ? 'Show password'
+                : 'Tampilkan kata sandi'
+          }
         >
           {showPassword ? <HandDrawnIcon name="eye-slash" className="h-4 w-4" /> : <HandDrawnIcon name="eye" className="h-4 w-4" />}
         </button>

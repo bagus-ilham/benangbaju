@@ -1,8 +1,9 @@
 import { CDN_BASE_URL } from '@/lib/constants'
 
-const supabaseBaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://jwvbzuoatffoxaahdwdx.supabase.co'
-const SUPABASE_STORAGE_PREFIX = `${supabaseBaseUrl.replace(/\/$/, '')}/storage/v1/object/public`
+const supabaseBaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim().replace(/\/$/, '')
+const SUPABASE_STORAGE_PREFIX = supabaseBaseUrl
+  ? `${supabaseBaseUrl}/storage/v1/object/public`
+  : ''
 const WORKER_URL = CDN_BASE_URL
 const DEFAULT_PLACEHOLDER = '/images/placeholder.jpg'
 
@@ -26,7 +27,7 @@ export function getProxiedImageUrl(originalUrl: string | null | undefined): stri
 
   // CDN is enabled by default — set NEXT_PUBLIC_USE_CDN_WORKER=false to disable
   if (process.env.NEXT_PUBLIC_USE_CDN_WORKER !== 'false') {
-    if (normalized.startsWith(SUPABASE_STORAGE_PREFIX)) {
+    if (SUPABASE_STORAGE_PREFIX && normalized.startsWith(SUPABASE_STORAGE_PREFIX)) {
       return normalized.replace(SUPABASE_STORAGE_PREFIX, WORKER_URL)
     }
   }
@@ -53,7 +54,7 @@ export function getImageFallbackChain(originalUrl: string | null | undefined): s
   }
 
   // Supabase Storage URL -> Tier 1: Cloudflare Worker, Tier 2: Local Placeholder (No raw Supabase leak)
-  if (trimmed.startsWith(SUPABASE_STORAGE_PREFIX)) {
+  if (SUPABASE_STORAGE_PREFIX && trimmed.startsWith(SUPABASE_STORAGE_PREFIX)) {
     const workerCdnUrl = trimmed.replace(SUPABASE_STORAGE_PREFIX, WORKER_URL)
     return [workerCdnUrl, DEFAULT_PLACEHOLDER]
   }

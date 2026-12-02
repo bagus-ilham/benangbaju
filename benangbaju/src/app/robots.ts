@@ -7,14 +7,23 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: '*',
       allow: '/',
       disallow: [
-        '/admin', // Cegah akses ke panel admin
+        '/admin',
         '/admin/',
-        '/akun', // Cegah akses ke profil pengguna
+        '/akun',
         '/akun/',
-        '/cart', // Cegah keranjang belanja di-index
-        '/checkout', // Cegah halaman pembayaran di-index
-        '/api', // Cegah indexing endpoint API
+        '/pesanan',
+        '/pesanan/',
+        '/wishlist',
+        '/cart',
+        '/checkout',
+        '/search',
+        '/api',
         '/api/',
+        '/api-docs',
+        '/masuk',
+        '/daftar',
+        '/lupa-password',
+        '/reset-password',
       ],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,

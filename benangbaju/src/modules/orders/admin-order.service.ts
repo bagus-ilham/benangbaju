@@ -177,13 +177,16 @@ export class AdminOrderService {
     }
   }
 
-  async getReturnRequests(): Promise<ApiResponse<AdminReturnRequestListItem[]>> {
+  async getReturnRequests(
+    page = 1,
+    limit = 50
+  ): Promise<ApiListResponse<AdminReturnRequestListItem>> {
     try {
-      const data = await orderRepository.adminGetReturnRequests()
+      const { data, count } = await orderRepository.adminGetReturnRequests(page, limit)
 
-      if (!data) return ok([])
+      if (!data) return paginated([], page, limit, 0)
 
-      return ok(
+      return paginated(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         data.map((row: any) => {
           const rawProfile = row.profiles
@@ -265,7 +268,10 @@ export class AdminOrderService {
             return_items,
             return_media,
           }
-        })
+        }),
+        page,
+        limit,
+        count || 0
       )
     } catch (error) {
       safeLogError('Error fetching admin return requests:', error)

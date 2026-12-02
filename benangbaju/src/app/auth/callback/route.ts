@@ -1,18 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
+import { sanitizeSafeRedirect } from '@/lib/utils/validation'
+import { safeLogError } from '@/lib/logger'
 
 export async function GET(request: NextRequest): Promise<NextResponse<unknown>> {
   const requestUrl = new URL(request.url)
   const code = requestUrl.searchParams.get('code')
-  let redirect = requestUrl.searchParams.get('redirect') || requestUrl.searchParams.get('next') || '/'
-
-  // Safe redirect validation: must start with / and not //
-  if (!redirect.startsWith('/') || redirect.startsWith('//')) {
-    redirect = '/'
-  }
+  const rawRedirect =
+    requestUrl.searchParams.get('redirect') || requestUrl.searchParams.get('next') || '/'
+  const redirect = sanitizeSafeRedirect(rawRedirect, requestUrl.origin)
 
   if (!code) {
-    return NextResponse.redirect(`${requestUrl.origin}/masuk?error=missing_code`)
+    return NextResponse.redirect(new URL('/masuk?error=missing_code', requestUrl.origin))
   }
 
   try {
@@ -20,14 +19,13 @@ export async function GET(request: NextRequest): Promise<NextResponse<unknown>> 
     const { error } = await supabase.auth.exchangeCodeForSession(code)
 
     if (error) {
-      console.error('Error exchanging OAuth code for session:', error)
-      return NextResponse.redirect(`${requestUrl.origin}/masuk?error=oauth_failed`)
+      safeLogError('Error exchanging OAuth code for session:', error)
+      return NextResponse.redirect(new URL('/masuk?error=oauth_failed', requestUrl.origin))
     }
   } catch (err) {
-    console.error('Catch block OAuth code exchange error:', err)
-    return NextResponse.redirect(`${requestUrl.origin}/masuk?error=oauth_failed`)
+    safeLogError('Catch block OAuth code exchange error:', err)
+    return NextResponse.redirect(new URL('/masuk?error=oauth_failed', requestUrl.origin))
   }
 
-  // Redirect to requested page on success
-  return NextResponse.redirect(`${requestUrl.origin}${redirect}`)
+  return NextResponse.redirect(new URL(redirect, requestUrl.origin))
 }

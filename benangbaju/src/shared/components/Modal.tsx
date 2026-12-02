@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { HandDrawnIcon } from '@/shared/components'
 import { cn } from '@/lib/utils'
 import { useFocusTrap } from '@/shared/hooks/useFocusTrap'
+import { useMarket } from '@/shared/stores/marketStore'
 
 interface ModalProps {
   isOpen: boolean
@@ -25,6 +26,7 @@ export function Modal({
   className,
 }: ModalProps): React.ReactPortal | null {
   const [mounted, setMounted] = React.useState(false)
+  const market = useMarket()
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -102,7 +104,7 @@ export function Modal({
                 type="button"
                 onClick={onClose}
                 className="text-brand-plum/55 hover:text-brand-plum transition-colors duration-200 p-1 cursor-pointer"
-                aria-label="Tutup"
+                aria-label={market === 'MY' ? 'Close' : 'Tutup'}
               >
                 <HandDrawnIcon name="close" className="h-4 w-4" />
               </button>

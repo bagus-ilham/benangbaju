@@ -1,11 +1,9 @@
-'use client'
-
 import React from 'react'
-import { PageHero, PageContainer } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function KebijakanPrivasiClient(): React.JSX.Element {
-  const market = useMarket()
+export function KebijakanPrivasiContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   const sections = isMY
@@ -159,4 +157,3 @@ export function KebijakanPrivasiClient(): React.JSX.Element {
     </div>
   )
 }
-

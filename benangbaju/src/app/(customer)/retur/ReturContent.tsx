@@ -1,11 +1,11 @@
-'use client'
-
 import React from 'react'
-import { PageHero, PageContainer, HandDrawnIcon, MarketFlagIcon } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { MarketFlagIcon } from '@/shared/components/MarketSwitcher'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function ReturClient(): React.JSX.Element {
-  const market = useMarket()
+export function ReturContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   const steps = isMY

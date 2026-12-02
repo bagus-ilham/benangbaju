@@ -1,12 +1,13 @@
-'use client'
-
 import React from 'react'
 import Image from 'next/image'
-import { PageHero, PageContainer, SmartLink as Link, Button, HandDrawnIcon } from '@/shared/components'
-import { useMarket } from '@/shared/stores/marketStore'
+import { PageHero } from '@/shared/components/PageHero'
+import { PageContainer } from '@/shared/components/PageContainer'
+import { SmartLink as Link } from '@/shared/components/SmartLink'
+import { Button } from '@/shared/components/Button'
+import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import type { Market } from '@/shared/stores/marketStore'
 
-export function TentangClient(): React.JSX.Element {
-  const market = useMarket()
+export function TentangContent({ market }: { market: Market }): React.JSX.Element {
   const isMY = market === 'MY'
 
   return (

@@ -1,6 +1,8 @@
 import { cmsRepository } from './cms.repository'
 import type { RedirectRule, LandingPage } from './types'
-import { ApiListResponse, ApiResponse } from '@/lib/api-response'
+import { ApiListResponse, ApiResponse, fail } from '@/lib/api-response'
+import { ApiErrorCode } from '@/lib/api-errors'
+import { validateRedirectRuleInput } from '@/lib/utils/validation'
 
 export class CmsService {
   async adminGetRedirects(page = 1, limit = 20): Promise<ApiListResponse<RedirectRule>> {
@@ -10,13 +12,31 @@ export class CmsService {
   async adminCreateRedirect(
     redirect: Omit<RedirectRule, 'id' | 'created_at'>
   ): Promise<ApiResponse<RedirectRule>> {
-    return cmsRepository.adminCreateRedirect(redirect)
+    const check = validateRedirectRuleInput(redirect)
+    if (!check.valid) {
+      return fail(ApiErrorCode.VALIDATION_ERROR, check.error || 'Aturan redirect tidak valid')
+    }
+    return cmsRepository.adminCreateRedirect({
+      ...redirect,
+      from_path: redirect.from_path.trim(),
+      to_path: redirect.to_path.trim(),
+    })
   }
 
   async adminUpdateRedirect(
     redirectId: string,
     redirect: Partial<Omit<RedirectRule, 'id' | 'created_at'>>
   ): Promise<ApiResponse<void>> {
+    if (redirect.from_path !== undefined || redirect.to_path !== undefined || redirect.status_code !== undefined) {
+      const check = validateRedirectRuleInput({
+        from_path: redirect.from_path ?? '/placeholder-check',
+        to_path: redirect.to_path ?? '/placeholder-target',
+        status_code: redirect.status_code,
+      })
+      if (!check.valid) {
+        return fail(ApiErrorCode.VALIDATION_ERROR, check.error || 'Aturan redirect tidak valid')
+      }
+    }
     return cmsRepository.adminUpdateRedirect(redirectId, redirect)
   }
 

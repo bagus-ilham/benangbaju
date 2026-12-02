@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useId } from 'react'
 import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Button, HandDrawnIcon } from '@/shared/components'
@@ -76,6 +76,7 @@ export function CheckoutSummaryCard({
   isMalaysia = false,
   myrExchangeRate = DEFAULT_MYR_EXCHANGE_RATE,
 }: CheckoutSummaryCardProps): React.JSX.Element {
+  const voucherInputId = useId()
   const isQris = selectedChannelCode?.toUpperCase() === 'QRIS' || isMalaysia
   const isQrisLimitExceeded = isQris && totalAmount > QRIS_MAX_AMOUNT_IDR
   const itemSubtotalMyr = subtotalMyr
@@ -88,7 +89,7 @@ export function CheckoutSummaryCard({
           <HandDrawnIcon name="shopping-bag" className="h-4 w-4 mr-2" />{' '}
           {isMalaysia ? 'Order Summary' : 'Ringkasan Pesanan'}
         </span>
-        <span className="text-[11px] font-sans font-semibold text-neutral-400">
+        <span className="text-[11px] font-sans font-semibold text-neutral-600">
           {displayItems.reduce((sum, i) => sum + i.quantity, 0)} pcs
         </span>
       </h2>
@@ -113,11 +114,11 @@ export function CheckoutSummaryCard({
                 {item.productName || item.name}
               </p>
               {item.variantName && (
-                <p className="text-[10px] text-neutral-500 font-sans font-medium mt-0.5">
+                <p className="text-[10px] text-neutral-600 font-sans font-medium mt-0.5">
                   {item.variantName}
                 </p>
               )}
-              <p className="text-[10px] text-neutral-400 mt-0.5 font-sans">Qty: {item.quantity}</p>
+              <p className="text-[10px] text-neutral-600 mt-0.5 font-sans">Qty: {item.quantity}</p>
             </div>
             <div className="text-right">
               {isMalaysia ? (
@@ -127,7 +128,7 @@ export function CheckoutSummaryCard({
                       {formatMYR(item.priceMyr * item.quantity)}
                     </span>
                     {item.comparePriceMyr && item.comparePriceMyr > item.priceMyr && (
-                      <span className="text-[10px] text-neutral-400 line-through font-sans">
+                      <span className="text-[10px] text-neutral-500 line-through font-sans">
                         {formatMYR(item.comparePriceMyr * item.quantity)}
                       </span>
                     )}
@@ -143,7 +144,7 @@ export function CheckoutSummaryCard({
                     {formatIDR(item.price * item.quantity)}
                   </span>
                   {item.comparePrice && item.comparePrice > item.price && (
-                    <span className="text-[10px] text-neutral-400 line-through font-sans">
+                    <span className="text-[10px] text-neutral-500 line-through font-sans">
                       {formatIDR(item.comparePrice * item.quantity)}
                     </span>
                   )}
@@ -156,7 +157,10 @@ export function CheckoutSummaryCard({
 
       {/* Voucher Code Form */}
       <div className="pb-5 border-b border-brand-plum/10 mb-5">
-        <label className="block text-[10px] uppercase tracking-widest font-heading font-bold text-neutral-400 mb-2">
+        <label
+          htmlFor={voucherInputId}
+          className="block text-[10px] uppercase tracking-widest font-heading font-bold text-neutral-600 mb-2"
+        >
           {isMalaysia ? 'Promo Voucher' : 'Voucher Promo'}
         </label>
         <AnimatePresence mode="wait">
@@ -188,6 +192,7 @@ export function CheckoutSummaryCard({
             <div className="space-y-3">
               <div className="flex space-x-2">
                 <input
+                  id={voucherInputId}
                   type="text"
                   placeholder={isMalaysia ? 'Enter promo code' : 'Ketik kode voucher'}
                   className="flex-1 px-3.5 py-2.5 bg-brand-cream/70 border border-brand-plum/15 focus:bg-white focus:border-brand-plum outline-none text-xs uppercase rounded-xl transition-colors duration-200 focus-ring-premium font-semibold"
@@ -208,7 +213,7 @@ export function CheckoutSummaryCard({
               {/* Available Vouchers suggestions as Perforated Boutique Tickets */}
               {availableVouchers && availableVouchers.length > 0 && (
                 <div className="pt-1 space-y-2">
-                  <span className="text-[9px] uppercase tracking-widest font-heading font-bold text-neutral-400 flex items-center gap-1">
+                  <span className="text-[9px] uppercase tracking-widest font-heading font-bold text-neutral-600 flex items-center gap-1">
                     <HandDrawnIcon name="tag" className="w-3 h-3" />
                     <span>{isMalaysia ? 'Available Vouchers' : 'Kupon Tersedia (Klik untuk pakai)'}</span>
                   </span>
@@ -353,10 +358,10 @@ export function CheckoutSummaryCard({
         </div>
         {isMalaysia && (
           <div className="text-right mt-1.5 pt-1.5 border-t border-brand-plum/10">
-            <span className="text-xs font-semibold text-neutral-500 font-sans">
+            <span className="text-xs font-semibold text-neutral-600 font-sans">
               ≈ {formatIDR(totalAmount)}
             </span>
-            <p className="text-[10px] text-neutral-400 mt-0.5 font-sans">
+            <p className="text-[10px] text-neutral-600 mt-0.5 font-sans">
               *Charged in IDR via QRIS (DuitNow / Touch &apos;n Go). Your bank&apos;s rate may differ slightly.
             </p>
           </div>
@@ -368,10 +373,14 @@ export function CheckoutSummaryCard({
         <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-sans leading-relaxed">
           <p className="font-bold flex items-center gap-1.5">
             <HandDrawnIcon name="alert-triangle" className="h-3.5 w-3.5 text-red-600 shrink-0" />
-            <span>Transaksi Melebihi Batas QRIS</span>
+            <span>
+              {isMalaysia ? 'Transaction Exceeds QRIS Limit' : 'Transaksi Melebihi Batas QRIS'}
+            </span>
           </p>
           <p className="text-[11px] mt-1 text-red-600">
-            Maksimal transaksi QRIS Cross-Border adalah {formatIDR(QRIS_MAX_AMOUNT_IDR)}. Silakan kurangi jumlah pesanan untuk melanjutkan checkout.
+            {isMalaysia
+              ? `The maximum Cross-Border QRIS transaction limit is ${formatIDR(QRIS_MAX_AMOUNT_IDR)}. Please reduce your order quantity or split into two orders to continue.`
+              : `Maksimal transaksi QRIS Cross-Border adalah ${formatIDR(QRIS_MAX_AMOUNT_IDR)}. Silakan kurangi jumlah pesanan untuk melanjutkan checkout.`}
           </p>
         </div>
       )}
@@ -415,7 +424,7 @@ export function CheckoutSummaryCard({
 
       {/* Mini Trust Badges */}
       <div className="flex items-center justify-center space-x-6 mt-5">
-        <div className="flex items-center space-x-1.5 text-neutral-400">
+        <div className="flex items-center space-x-1.5 text-neutral-600">
           <HandDrawnIcon name="lock" className="h-3 w-3" />
           <span className="text-[9px] font-sans">
             {isMalaysia ? 'Secure Payment' : 'Pembayaran Aman'}

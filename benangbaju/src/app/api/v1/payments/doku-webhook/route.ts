@@ -1,15 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { paymentSyncService } from '@/modules/orders/payment-sync.service'
 import { safeLogError } from '@/lib/logger'
-import { constantTimeCompare, generateDokuSignature } from '@/lib/doku'
+import { verifyDokuWebhookHeaders } from '@/lib/doku'
+
+const CANONICAL_WEBHOOK_TARGETS = ['/api/v1/payments/doku-webhook']
 
 export async function POST(req: NextRequest) {
   try {
     const secretKey = (process.env.DOKU_SECRET_KEY || '').trim()
-    if (!secretKey) {
+    const expectedClientId = (process.env.DOKU_CLIENT_ID || '').trim()
+
+    if (!secretKey || !expectedClientId) {
       safeLogError(
         'DOKU_WEBHOOK_CONFIG',
-        new Error('Missing DOKU_SECRET_KEY in server environment')
+        new Error('Missing DOKU_CLIENT_ID or DOKU_SECRET_KEY in server environment')
       )
       return NextResponse.json(
         { success: false, message: 'Server configuration error' },
@@ -28,55 +32,37 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Verify DOKU signature (mandatory)
     const clientId = req.headers.get('Client-Id') || ''
     const requestId = req.headers.get('Request-Id') || ''
     const requestTimestamp = req.headers.get('Request-Timestamp') || ''
     const incomingSignature = req.headers.get('Signature') || ''
 
-    if (!incomingSignature || !clientId || !requestId || !requestTimestamp) {
-      safeLogError(
-        'DOKU_WEBHOOK_SIGNATURE',
-        new Error('Missing required DOKU webhook signature headers')
-      )
-      return NextResponse.json(
-        { success: false, message: 'Missing signature headers' },
-        { status: 401 }
-      )
-    }
-
-    const candidateTargets = Array.from(
-      new Set(
-        [req.headers.get('Request-Target'), req.nextUrl.pathname].filter((t): t is string =>
-          Boolean(t && t.trim())
-        )
-      )
-    )
-
-    const isSignatureValid = candidateTargets.some((requestTarget) => {
-      const calculatedSignature = generateDokuSignature({
-        clientId,
-        requestId,
-        requestTimestamp,
-        requestTarget,
-        secretKey,
-        rawBody,
-      })
-      return constantTimeCompare(calculatedSignature, incomingSignature)
+    const verification = verifyDokuWebhookHeaders({
+      clientId,
+      expectedClientId,
+      requestId,
+      requestTimestamp,
+      incomingSignature,
+      secretKey,
+      rawBody,
+      allowedTargets: CANONICAL_WEBHOOK_TARGETS,
     })
 
-    if (!isSignatureValid) {
+    if (!verification.valid) {
       safeLogError(
         'DOKU_WEBHOOK_SIGNATURE',
-        new Error('Invalid DOKU webhook signature received')
+        new Error(`DOKU webhook rejected: ${verification.reason || 'invalid'}`)
       )
       return NextResponse.json(
-        { success: false, message: 'Invalid signature' },
+        { success: false, message: 'Unauthorized webhook request' },
         { status: 401 }
       )
     }
 
-    const invoiceNumber = payload.order?.invoice_number
+    const invoiceNumber =
+      typeof payload.order?.invoice_number === 'string'
+        ? payload.order.invoice_number.trim()
+        : ''
     if (!invoiceNumber) {
       return NextResponse.json(
         { success: false, message: 'Missing order.invoice_number' },
@@ -84,11 +70,12 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Process status update & database synchronization
-    const result = await paymentSyncService.syncOrderPayment(invoiceNumber)
+    const result = await paymentSyncService.syncOrderPayment(invoiceNumber, {
+      requestId,
+    })
 
     return NextResponse.json(
-      { success: result.success, data: result.data },
+      { success: result.success, data: result.success ? result.data : undefined },
       { status: result.success ? 200 : 400 }
     )
   } catch (error: unknown) {
@@ -96,7 +83,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        message: error instanceof Error ? error.message : 'Internal server error',
+        message: 'Internal server error',
       },
       { status: 500 }
     )

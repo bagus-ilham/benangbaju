@@ -71,6 +71,8 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
       imageUrl = getProxiedImageUrl(primaryImg.url)
     }
 
+    const canonicalUrl = `${baseUrl}/produk/${encodeURIComponent(slug)}`
+
     return {
       title: product.meta_title || `${product.name} | Benangbaju`,
       description:
@@ -78,13 +80,16 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
         product.short_description ||
         product.description ||
         `Beli ${product.name} koleksi terbaik dari Benangbaju.`,
+      alternates: {
+        canonical: canonicalUrl,
+      },
       openGraph: {
         title: product.meta_title || `${product.name} | Benangbaju`,
         description:
           product.meta_description ||
           product.short_description ||
           `Beli ${product.name} koleksi terbaik dari Benangbaju.`,
-        url: `${baseUrl}/produk/${slug}`,
+        url: canonicalUrl,
         images: imageUrl ? [{ url: imageUrl }] : [DEFAULT_OG_IMAGE],
         type: 'website',
       },
@@ -143,11 +148,66 @@ export default async function ProductDetailPage({
     primaryImageUrl = getProxiedImageUrl(primaryImg.url)
   }
 
-  // Find cheapest price for Offer
-  let price = 0
-  if (product.product_variants && product.product_variants.length > 0) {
-    price = Math.min(...product.product_variants.map((v) => Number(v.price)))
-  }
+  const variantPrices =
+    product.product_variants && product.product_variants.length > 0
+      ? product.product_variants.map((v) => Number(v.price)).filter((p) => Number.isFinite(p))
+      : []
+  const minPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : 0
+  const maxPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : 0
+  const productUrl = `${baseUrl}/produk/${encodeURIComponent(slug)}`
+  const availability = product.product_variants?.some(
+    (v) => v.stock > 0 || (typeof v.stock_my === 'number' && v.stock_my > 0)
+  )
+    ? 'https://schema.org/InStock'
+    : 'https://schema.org/OutOfStock'
+
+  const eligibleRegion = [
+    {
+      '@type': 'Country',
+      name: 'Indonesia',
+      identifier: 'ID',
+    },
+    {
+      '@type': 'Country',
+      name: 'Malaysia',
+      identifier: 'MY',
+    },
+  ]
+
+  const offers =
+    minPrice !== maxPrice && variantPrices.length > 1
+      ? {
+          '@type': 'AggregateOffer',
+          url: productUrl,
+          priceCurrency: 'IDR',
+          lowPrice: minPrice,
+          highPrice: maxPrice,
+          offerCount: product.product_variants.length,
+          availability,
+          itemCondition: 'https://schema.org/NewCondition',
+          eligibleRegion,
+        }
+      : {
+          '@type': 'Offer',
+          url: productUrl,
+          priceCurrency: 'IDR',
+          price: minPrice,
+          availability,
+          itemCondition: 'https://schema.org/NewCondition',
+          eligibleRegion,
+        }
+
+  const ratingSummary = product.product_rating_summary
+  const aggregateRating =
+    ratingSummary && ratingSummary.total_reviews > 0 && ratingSummary.avg_rating > 0
+      ? {
+          '@type': 'AggregateRating',
+          ratingValue: Number(ratingSummary.avg_rating.toFixed(1)),
+          reviewCount: ratingSummary.total_reviews,
+          bestRating: 5,
+          worstRating: 1,
+        }
+      : undefined
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -164,28 +224,8 @@ export default async function ProductDetailPage({
       '@type': 'Brand',
       name: 'Benangbaju',
     },
-    offers: {
-      '@type': 'Offer',
-      url: `${baseUrl}/produk/${slug}`,
-      priceCurrency: 'IDR',
-      price: price,
-      availability: product.product_variants?.some((v) => v.stock > 0)
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
-      eligibleRegion: [
-        {
-          '@type': 'Country',
-          name: 'Indonesia',
-          identifier: 'ID',
-        },
-        {
-          '@type': 'Country',
-          name: 'Malaysia',
-          identifier: 'MY',
-        },
-      ],
-    },
+    offers,
+    ...(aggregateRating ? { aggregateRating } : {}),
   }
 
   const safeJsonLd = JSON.stringify(jsonLd).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')

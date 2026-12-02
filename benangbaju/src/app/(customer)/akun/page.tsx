@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { useAuthStore } from '@/modules/users/stores/authStore'
+import { updateOwnProfileAction } from '@/modules/users/actions'
 import { createBrowserClient } from '@/lib/supabase/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { Button, Input, AuthLoading, PageContainer, PageHero, HandDrawnIcon } from '@/shared/components'
@@ -84,27 +85,25 @@ export default function AkunPage(): React.JSX.Element {
 
     setIsSaving(true)
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({
-          name: name.trim(),
-          phone: phone.trim(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', user.id)
-        .select()
-        .single()
+      const res = await updateOwnProfileAction({
+        name: name.trim(),
+        phone: phone.trim(),
+      })
 
-      if (error) throw error
-
-      if (data) {
-        const role = data.role === 'admin' || data.role === 'staff' ? data.role : 'customer'
-        setProfile({
-          ...data,
-          role,
-        })
-        toast.success(isMY ? 'Profile updated successfully' : 'Profil berhasil diperbarui')
+      if (!res.success || !res.data) {
+        throw new Error(
+          (!res.success && res.error?.message) ||
+            (isMY ? 'Failed to update profile' : 'Gagal memperbarui profil')
+        )
       }
+
+      const data = res.data
+      const role = data.role === 'admin' || data.role === 'staff' ? data.role : 'customer'
+      setProfile({
+        ...data,
+        role,
+      })
+      toast.success(isMY ? 'Profile updated successfully' : 'Profil berhasil diperbarui')
     } catch (err: unknown) {
       console.error('Error updating profile:', err)
       const message = err instanceof Error ? err.message : (isMY ? 'Failed to update profile' : 'Gagal memperbarui profil')

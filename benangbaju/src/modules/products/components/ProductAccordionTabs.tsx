@@ -1,8 +1,10 @@
 'use client'
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatProductDescription, cn } from '@/lib/utils'
+import { getProxiedImageUrl } from '@/lib/getImageUrl'
 import { useMarket } from '@/shared/stores/marketStore'
 import type { ProductDetailItem, ProductVariant } from '@/modules/products/types'
 
@@ -165,10 +167,13 @@ export function ProductAccordionTabs({
                         )}
                         {guideToShow.trim().startsWith('http') ? (
                           <div className="w-full flex justify-start my-2">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={guideToShow.trim()}
+                            <Image
+                              src={getProxiedImageUrl(guideToShow.trim())}
                               alt={`Panduan Ukuran (${unit})`}
+                              width={800}
+                              height={800}
+                              unoptimized
+                              loading="lazy"
                               className="max-w-full h-auto object-contain border border-neutral-100 bg-neutral-50 rounded-xl"
                             />
                           </div>

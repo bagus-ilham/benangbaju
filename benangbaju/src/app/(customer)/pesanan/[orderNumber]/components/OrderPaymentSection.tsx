@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import { Button, SmartLink as Link, HandDrawnIcon, MarketFlagIcon } from '@/shared/components'
 import { buildWhatsAppUrl, formatMYR } from '@/lib/utils'
 import { DEFAULT_MYR_EXCHANGE_RATE } from '@/lib/constants'
@@ -285,8 +286,15 @@ export function OrderPaymentSection({
               </div>
 
               <div className="relative w-48 h-48 mx-auto bg-neutral-50 border border-brand-plum/10 p-2 rounded-xl flex items-center justify-center">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qrUrl} alt="Scan QRIS" className="w-full h-full object-contain" />
+                <Image
+                  src={qrUrl}
+                  alt={isMY ? 'Scan Cross-Border QRIS' : 'Scan QRIS'}
+                  width={176}
+                  height={176}
+                  unoptimized
+                  loading="lazy"
+                  className="w-full h-full object-contain"
+                />
               </div>
 
               {isMalaysia ? (
@@ -370,14 +378,16 @@ export function OrderPaymentSection({
           <>
             {isVerifyingPayment ? (
               <div className="flex items-center justify-center gap-2 py-3 px-4 bg-brand-gold/70 border border-brand-gold-stroke/60 text-brand-plum text-xs font-semibold uppercase tracking-wider rounded-xl">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image
                   src="/image/svg/logo/logo-jarum-benang.svg"
                   alt=""
+                  width={16}
+                  height={16}
+                  unoptimized
                   className="h-4 w-4 animate-[spin_3s_linear_infinite] object-contain shrink-0"
                   aria-hidden="true"
                 />
-                <span>Memverifikasi pembayaran...</span>
+                <span>{isMY ? 'Verifying payment...' : 'Memverifikasi pembayaran...'}</span>
               </div>
             ) : (
               <>
