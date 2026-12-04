@@ -6,13 +6,14 @@ Dokumen ini berisi panduan penanganan insiden operasional, prosedur pemulihan be
 
 ## 2. Common Alerts & Runbooks
 
-### 2.1 Webhook Payment Mismatch (Midtrans)
+### 2.1 Webhook Payment Mismatch (DOKU)
 
-- **Symptom**: User sudah membayar namun pesanan tidak diproses. `payment_logs` tidak mencatat webhook.
+- **Symptom**: User sudah membayar namun pesanan masih berstatus `pending_payment`. `payment_logs` tidak mencatat webhook sukses.
 - **Action**:
-  1. Periksa dashboard Midtrans untuk memastikan transaksi sukses.
-  2. Gunakan Endpoint Manual Sync (via Admin Dashboard) atau panggil ulang `POST /api/v1/orders/sync-payment` dengan `order_id`.
-  3. Periksa log Supabase Edge Function `midtrans-webhook`.
+  1. Periksa dashboard DOKU Jokul untuk memastikan transaksi berstatus `SUCCESS`.
+  2. Gunakan tombol sinkronisasi pembayaran di Admin Dashboard atau tunggu cron `reconcile-pending-orders` (berjalan otomatis setiap 5 menit via `pg_cron` + Edge Function `reconcile-pending-orders`).
+  3. Periksa log Supabase Edge Function `doku-webhook` & `reconcile-pending-orders`, serta Vercel Logs untuk `/api/v1/payments/doku-webhook`.
+  4. Jika terjadi anomali `LATE_WEBHOOK_SUCCESS_ON_CANCELLED` atau `SYNC_SUCCESS_ON_CANCELLED` di tabel `payment_logs`, tangani manual (proses ulang stok atau refund ke pelanggan).
 
 ### 2.2 Rate Limit Triggered Terlalu Sering
 
@@ -40,15 +41,16 @@ Dokumen ini berisi panduan penanganan insiden operasional, prosedur pemulihan be
   3. Masukkan timestamp sebelum insiden terjadi.
   4. Periksa log _migration_ untuk menemukan penyebab dan _revert_ kode yang relevan.
 
-### 3.2 Rollback & Down Migrations Policy
+### 3.2 Rollback Aplikasi (Vercel) & Kebijakan Down Migrations
 
-- **Kebijakan**: Kami **TIDAK** menggunakan _down migrations_ (misalnya `supabase migration down`). _Down migrations_ berisiko tinggi menghapus data transaksi pelanggan secara tidak sengaja.
-- **Strategi Rollback**: Jika terjadi kegagalan skema di produksi, rollback **wajib** dilakukan menggunakan Supabase PITR (Point-in-Time Recovery).
+- **Rollback Aplikasi (Vercel)**: Buka Vercel Dashboard -> Deployments -> pilih deployment stabil terakhir -> klik `...` -> **Promote to Production** (RTO ~15–30 menit).
+- **Kebijakan Database**: Kami **TIDAK** menggunakan _down migrations_ (misalnya `supabase migration down`). _Down migrations_ berisiko tinggi menghapus data transaksi pelanggan secara tidak sengaja.
+- **Strategi Rollback Database**: Jika terjadi kegagalan skema di produksi, rollback **wajib** dilakukan menggunakan Supabase PITR (Point-in-Time Recovery) atau migrasi perbaikan _forward-only_.
 - **Prasyarat**: Pastikan Supabase Backup Policy di _dashboard_ diatur minimal **7 hari PITR aktif** untuk _environment_ produksi.
 
 ### 3.3 Migrasi Skema Darurat
 
-Gunakan `supabase migration up` dengan file migrasi hotfix (seperti `05_ledger_hotfix.sql`) untuk memperbaiki masalah secara _forward-only_ (tanpa menghapus tabel lama). Bila perlu menggunakan SQL mentah untuk _bypass_ migrasi, catat semua aktivitas pada `CHANGELOG.md` dan buat file `supabase_schema.txt` agar konsisten.
+Gunakan file migrasi hotfix baru di `supabase/migrations/` (`supabase db push`) untuk memperbaiki masalah secara _forward-only_ (tanpa menghapus tabel/data lama), lalu catat perubahannya di `CHANGELOG.md`.
 
 ## 4. Escalation
 

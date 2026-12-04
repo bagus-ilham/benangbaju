@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server'
 import { CDN_BASE_URL } from '@/lib/constants'
 import { adminLogRepository } from '@/modules/admin-logs/admin-log.repository'
 import { safeLogError } from '@/lib/logger'
+import { stripImageMetadata } from '@/lib/utils/image-metadata'
 
 const r2Client = new S3Client({
   region: 'auto',
@@ -119,10 +120,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Ukuran file harus antara 1 byte hingga 5 MB' }, { status: 400 })
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer())
-  if (!hasValidImageMagicBytes(buffer, file.type)) {
+  const rawBuffer = Buffer.from(await file.arrayBuffer())
+  if (!hasValidImageMagicBytes(rawBuffer, file.type)) {
     return NextResponse.json(
       { error: 'Isi file tidak sesuai dengan format gambar yang diizinkan' },
+      { status: 400 }
+    )
+  }
+
+  let sanitizedBuffer: Buffer
+  try {
+    sanitizedBuffer = await stripImageMetadata(rawBuffer, file.type)
+  } catch (err) {
+    safeLogError('[upload] Failed to sanitize uploaded image metadata:', err)
+    return NextResponse.json(
+      { error: 'File gambar tidak valid atau rusak' },
       { status: 400 }
     )
   }
@@ -140,7 +152,7 @@ export async function POST(request: NextRequest) {
     new PutObjectCommand({
       Bucket: R2_BUCKET,
       Key: key,
-      Body: buffer,
+      Body: sanitizedBuffer,
       ContentType: file.type,
       CacheControl: 'public, max-age=31536000',
     })

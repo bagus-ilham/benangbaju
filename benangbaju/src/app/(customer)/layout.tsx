@@ -7,8 +7,10 @@ export default function CustomerGroupLayout({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-neutral-50" />}>
-      <CustomerLayout>{children}</CustomerLayout>
-    </Suspense>
+    <CustomerLayout>
+      <Suspense fallback={<div className="min-h-screen bg-neutral-50" />}>
+        {children}
+      </Suspense>
+    </CustomerLayout>
   )
 }

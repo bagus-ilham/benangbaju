@@ -6,7 +6,7 @@ import { productService } from '@/modules/products/product.service'
 import { ProductDetailClient } from './ProductDetailClient'
 import { RelatedProducts } from './RelatedProducts'
 import { PageContainer, ProductGridSkeleton } from '@/shared/components'
-import { SITE_URL, DEFAULT_OG_IMAGE } from '@/lib/siteUrl'
+import { SITE_URL, DEFAULT_OG_IMAGE, sanitizeJsonLd } from '@/lib/siteUrl'
 import { getProxiedImageUrl } from '@/lib/getImageUrl'
 
 interface ProductPageProps {
@@ -148,54 +148,71 @@ export default async function ProductDetailPage({
     primaryImageUrl = getProxiedImageUrl(primaryImg.url)
   }
 
-  const variantPrices =
-    product.product_variants && product.product_variants.length > 0
-      ? product.product_variants.map((v) => Number(v.price)).filter((p) => Number.isFinite(p))
-      : []
-  const minPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : 0
-  const maxPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : 0
+  const variants = product.product_variants ?? []
   const productUrl = `${baseUrl}/produk/${encodeURIComponent(slug)}`
-  const availability = product.product_variants?.some(
-    (v) => v.stock > 0 || (typeof v.stock_my === 'number' && v.stock_my > 0)
-  )
-    ? 'https://schema.org/InStock'
-    : 'https://schema.org/OutOfStock'
 
-  const eligibleRegion = [
-    {
-      '@type': 'Country',
-      name: 'Indonesia',
-      identifier: 'ID',
-    },
-    {
-      '@type': 'Country',
-      name: 'Malaysia',
-      identifier: 'MY',
-    },
-  ]
-
-  const offers =
-    minPrice !== maxPrice && variantPrices.length > 1
+  const buildMarketOffer = (
+    prices: number[],
+    currency: 'IDR' | 'MYR',
+    availability: string,
+    region: { '@type': 'Country'; name: string; identifier: string }
+  ) => {
+    const min = prices.length > 0 ? Math.min(...prices) : 0
+    const max = prices.length > 0 ? Math.max(...prices) : 0
+    return min !== max && prices.length > 1
       ? {
           '@type': 'AggregateOffer',
           url: productUrl,
-          priceCurrency: 'IDR',
-          lowPrice: minPrice,
-          highPrice: maxPrice,
-          offerCount: product.product_variants.length,
+          priceCurrency: currency,
+          lowPrice: min,
+          highPrice: max,
+          offerCount: prices.length,
           availability,
           itemCondition: 'https://schema.org/NewCondition',
-          eligibleRegion,
+          eligibleRegion: region,
         }
       : {
           '@type': 'Offer',
           url: productUrl,
-          priceCurrency: 'IDR',
-          price: minPrice,
+          priceCurrency: currency,
+          price: min,
           availability,
           itemCondition: 'https://schema.org/NewCondition',
-          eligibleRegion,
+          eligibleRegion: region,
         }
+  }
+
+  const idrPrices = variants
+    .map((v) => Number(v.price))
+    .filter((p) => Number.isFinite(p) && p > 0)
+  const idAvailability = variants.some((v) => v.stock > 0)
+    ? 'https://schema.org/InStock'
+    : 'https://schema.org/OutOfStock'
+  const idrOffer = buildMarketOffer(idrPrices, 'IDR', idAvailability, {
+    '@type': 'Country',
+    name: 'Indonesia',
+    identifier: 'ID',
+  })
+
+  const myrVariants = variants.filter(
+    (v) => v.price_myr != null && Number.isFinite(Number(v.price_myr)) && Number(v.price_myr) > 0
+  )
+  const myrPrices = myrVariants.map((v) => Number(v.price_myr))
+  const myAvailability = myrVariants.some((v) => (v.stock_my ?? 0) > 0)
+    ? 'https://schema.org/InStock'
+    : 'https://schema.org/OutOfStock'
+
+  const offers =
+    myrPrices.length > 0
+      ? [
+          idrOffer,
+          buildMarketOffer(myrPrices, 'MYR', myAvailability, {
+            '@type': 'Country',
+            name: 'Malaysia',
+            identifier: 'MY',
+          }),
+        ]
+      : idrOffer
 
   const ratingSummary = product.product_rating_summary
   const aggregateRating =
@@ -219,7 +236,7 @@ export default async function ProductDetailPage({
       product.short_description ||
       product.description ||
       `Beli ${product.name} dari Benangbaju.`,
-    sku: product.product_variants?.[0]?.sku || '',
+    sku: variants[0]?.sku || '',
     brand: {
       '@type': 'Brand',
       name: 'Benangbaju',
@@ -228,7 +245,7 @@ export default async function ProductDetailPage({
     ...(aggregateRating ? { aggregateRating } : {}),
   }
 
-  const safeJsonLd = JSON.stringify(jsonLd).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+  const safeJsonLd = sanitizeJsonLd(jsonLd)
 
   return (
     <>
