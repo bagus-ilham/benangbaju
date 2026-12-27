@@ -24,17 +24,19 @@ interface AdminMenuItem {
   matchPath?: string
   matchMarket?: 'ID' | 'MY'
   handDrawnName: HandDrawnIconName
+  section?: 'toko' | 'erp'
 }
 
 const menuItems: AdminMenuItem[] = [
-  { name: 'Dashboard', href: '/admin', handDrawnName: 'home' },
-  { name: 'Analitik Penjualan', href: '/admin/analytics', handDrawnName: 'clipboard-list' },
+  { name: 'Dashboard', href: '/admin', handDrawnName: 'home', section: 'toko' },
+  { name: 'Analitik Penjualan', href: '/admin/analytics', handDrawnName: 'clipboard-list', section: 'toko' },
   {
     name: 'Pesanan Indonesia',
     href: '/admin/pesanan?market=ID',
     matchPath: '/admin/pesanan',
     matchMarket: 'ID',
     handDrawnName: 'shopping-bag',
+    section: 'toko',
   },
   {
     name: 'Pesanan Malaysia',
@@ -42,19 +44,33 @@ const menuItems: AdminMenuItem[] = [
     matchPath: '/admin/pesanan',
     matchMarket: 'MY',
     handDrawnName: 'globe',
+    section: 'toko',
   },
-  { name: 'Kategori', href: '/admin/kategori', handDrawnName: 'grid' },
-  { name: 'Koleksi', href: '/admin/koleksi', handDrawnName: 'grid' },
-  { name: 'Produk', href: '/admin/produk', handDrawnName: 'kancing' },
-  { name: 'Stok & Harga Varian', href: '/admin/stok-harga', handDrawnName: 'tag' },
-  { name: 'Voucher', href: '/admin/voucher', handDrawnName: 'tag' },
-  { name: 'Flash Sale', href: '/admin/flash-sale', handDrawnName: 'tag' },
-  { name: 'Banner Promo', href: '/admin/banner', handDrawnName: 'image' },
-  { name: 'Ulasan Produk', href: '/admin/review', handDrawnName: 'message' },
-  { name: 'Pelanggan', href: '/admin/pelanggan', handDrawnName: 'user' },
-  { name: 'Pengiriman', href: '/admin/pengiriman', handDrawnName: 'truck' },
-  { name: 'Konten & SEO', href: '/admin/cms', handDrawnName: 'globe' },
-  { name: 'Pengaturan Toko', href: '/admin/pengaturan', handDrawnName: 'kancing' },
+  { name: 'Kategori', href: '/admin/kategori', handDrawnName: 'grid', section: 'toko' },
+  { name: 'Koleksi', href: '/admin/koleksi', handDrawnName: 'grid', section: 'toko' },
+  { name: 'Produk', href: '/admin/produk', handDrawnName: 'kancing', section: 'toko' },
+  { name: 'Stok & Harga Varian', href: '/admin/stok-harga', handDrawnName: 'tag', section: 'toko' },
+  { name: 'Voucher', href: '/admin/voucher', handDrawnName: 'tag', section: 'toko' },
+  { name: 'Flash Sale', href: '/admin/flash-sale', handDrawnName: 'tag', section: 'toko' },
+  { name: 'Banner Promo', href: '/admin/banner', handDrawnName: 'image', section: 'toko' },
+  { name: 'Ulasan Produk', href: '/admin/review', handDrawnName: 'message', section: 'toko' },
+  { name: 'Pelanggan', href: '/admin/pelanggan', handDrawnName: 'user', section: 'toko' },
+  { name: 'Pengiriman', href: '/admin/pengiriman', handDrawnName: 'truck', section: 'toko' },
+  { name: 'Konten & SEO', href: '/admin/cms', handDrawnName: 'globe', section: 'toko' },
+  { name: 'Pengaturan Toko', href: '/admin/pengaturan', handDrawnName: 'kancing', section: 'toko' },
+  // Keuangan & Produksi (Mini-ERP 2027)
+  { name: 'Cashflow & Modal', href: '/admin/keuangan', handDrawnName: 'clipboard-list', section: 'erp' },
+  { name: 'Produksi & Kain', href: '/admin/produksi', handDrawnName: 'measuring-tape', section: 'erp' },
+  { name: 'Stock Opname (SO)', href: '/admin/stok-opname', handDrawnName: 'package', section: 'erp' },
+  { name: 'Offline & Event', href: '/admin/penjualan-offline', handDrawnName: 'shopping-bag', section: 'erp' },
+]
+
+const mobileBottomNavItems: { label: string; href: string; icon: HandDrawnIconName }[] = [
+  { label: 'Kas', href: '/admin/keuangan', icon: 'clipboard-list' },
+  { label: 'Produksi', href: '/admin/produksi', icon: 'measuring-tape' },
+  { label: 'Offline', href: '/admin/penjualan-offline', icon: 'shopping-bag' },
+  { label: 'SO Stok', href: '/admin/stok-opname', icon: 'package' },
+  { label: 'Home', href: '/admin', icon: 'home' },
 ]
 
 function isMenuItemActive(
@@ -75,34 +91,82 @@ function AdminNavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const searchParams = useSearchParams()
   const marketParam = searchParams.get('market')
 
+  const erpItems = menuItems.filter((item) => item.section === 'erp')
+  const tokoItems = menuItems.filter((item) => item.section !== 'erp')
+
+  const renderItem = (item: AdminMenuItem) => {
+    const isActive = isMenuItemActive(item, pathname, marketParam)
+    return (
+      <Link
+        key={item.name}
+        href={item.href}
+        onClick={onNavigate}
+        className={cn(
+          'group flex items-center px-3 py-2.5 text-xs font-heading font-medium rounded-2xl transition-all duration-200',
+          isActive
+            ? 'bg-brand-gold text-brand-plum font-semibold shadow-sm'
+            : 'text-neutral-600 hover:bg-neutral-100 hover:text-brand-plum'
+        )}
+      >
+        <HandDrawnIcon name={item.handDrawnName} className="mr-3 h-4 w-4 flex-shrink-0" />
+        {item.name}
+        {isActive && (
+          <span
+            className="ml-auto w-1 h-1 bg-brand-blue rounded-full"
+            aria-hidden="true"
+          />
+        )}
+      </Link>
+    )
+  }
+
   return (
     <>
-      {menuItems.map((item) => {
-        const isActive = isMenuItemActive(item, pathname, marketParam)
-        return (
-          <Link
-            key={item.name}
-            href={item.href}
-            onClick={onNavigate}
-            className={cn(
-              'group flex items-center px-3 py-2.5 text-xs font-heading font-medium rounded-2xl transition-all duration-200',
-              isActive
-                ? 'bg-brand-gold text-brand-plum font-semibold shadow-sm'
-                : 'text-neutral-600 hover:bg-neutral-100 hover:text-brand-plum'
-            )}
-          >
-            <HandDrawnIcon name={item.handDrawnName} className="mr-3 h-4 w-4 flex-shrink-0" />
-            {item.name}
-            {isActive && (
-              <span
-                className="ml-auto w-1 h-1 bg-brand-blue rounded-full"
-                aria-hidden="true"
-              />
-            )}
-          </Link>
-        )
-      })}
+      <div className="px-3 pb-1.5 pt-1 text-[10px] font-heading font-bold uppercase tracking-widest text-brand-plum/60">
+        Keuangan &amp; Produksi
+      </div>
+      {erpItems.map(renderItem)}
+      <div className="px-3 pb-1.5 pt-4 text-[10px] font-heading font-bold uppercase tracking-widest text-neutral-400">
+        Toko &amp; Katalog
+      </div>
+      {tokoItems.map(renderItem)}
     </>
+  )
+}
+
+function MobileBottomNav() {
+  const pathname = usePathname()
+  return (
+    <nav
+      aria-label="Navigasi Cepat Mobile"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-neutral-200 bg-brand-cream/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(61,36,82,0.06)] pb-[env(safe-area-inset-bottom)]"
+    >
+      <div className="grid grid-cols-5 h-16">
+        {mobileBottomNavItems.map((item) => {
+          const isActive = pathname === item.href
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                'flex flex-col items-center justify-center gap-0.5 text-[10px] font-heading font-semibold transition-colors',
+                isActive ? 'text-brand-plum' : 'text-neutral-500 hover:text-brand-plum'
+              )}
+            >
+              <span
+                className={cn(
+                  'flex items-center justify-center w-9 h-7 rounded-full transition-colors',
+                  isActive ? 'bg-brand-gold text-brand-plum shadow-xs' : 'bg-transparent'
+                )}
+              >
+                <HandDrawnIcon name={item.icon} className="h-4 w-4" />
+              </span>
+              <span>{item.label}</span>
+            </Link>
+          )
+        })}
+      </div>
+    </nav>
   )
 }
 
@@ -334,11 +398,15 @@ export function AdminLayout({ children }: AdminLayoutProps): React.JSX.Element {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6 md:p-8 bg-neutral-50">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 pb-24 lg:pb-8 bg-neutral-50">
           <div className="mx-auto max-w-7xl animate-slide-up">
             <ErrorBoundary>{children}</ErrorBoundary>
           </div>
         </main>
+
+        <Suspense fallback={null}>
+          <MobileBottomNav />
+        </Suspense>
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import '@/lib/env'
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Providers } from '@/shared/providers'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/next'
@@ -22,13 +22,28 @@ const playpenSans = Playpen_Sans({
   weight: ['400', '500', '600', '700'],
 })
 
+export const viewport: Viewport = {
+  themeColor: '#3D2452',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: 'cover',
+}
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: 'Benangbaju — Show How Really Well-Dressed You Are',
   description:
     'Kami adalah brand fashion asal Bandung yang berdiri tahun 2021. Benang baju hadir untuk membantu kamu menunjukkan bahwa kamu dapat mengekspresikan diri lewat sepotong pakaian yang sederhana namun unik.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Benangbaju Admin',
+  },
   icons: {
     icon: '/image/svg/logo/logo-favicon.svg',
+    apple: '/icons/icon-192.png',
   },
   openGraph: {
     title: 'Benangbaju — Show How Really Well-Dressed You Are',
