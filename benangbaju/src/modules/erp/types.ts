@@ -271,3 +271,143 @@ export interface OfflineOverviewData {
   variants: ErpVariantOption[]
   wallets: CashWallet[]
 }
+
+// ============================================================================
+// PHASE 2: P&L 2025-2027, ADS/OPEX, DM KPI ROADMAP & RETURN/LOSS LOGS
+// ============================================================================
+
+export type PnlChannel = 'shopee' | 'tiktok' | 'website' | 'offline' | 'historical_combined'
+
+export interface MonthlyPnlChannelRecord {
+  id: string
+  period_ym: string
+  channel: PnlChannel
+  qty_sold: number
+  qty_refund: number
+  gross_revenue: number
+  marketplace_fee: number
+  net_payout: number
+  hpp_total: number
+  source: 'seed_2025_2026' | 'csv_import' | 'manual' | 'api_sync'
+  file_name: string | null
+  notes: string | null
+}
+
+export interface MonthlyAdsOpexRecord {
+  id: string
+  period_ym: string
+  shopee_ads: number
+  meta_ads_regular: number
+  meta_ads_cpas: number
+  tiktok_gmv_ads: number
+  kol_external_ads: number
+  sample_affiliate_cost: number
+  salaries_bonus: number
+  asset_capex: number
+  utilities_internet: number
+  packaging_extra: number
+  content_software: number
+  event_transport: number
+  tax_other: number
+  shrinkage_override: number
+  notes: string | null
+}
+
+export interface ConsolidatedMonthlyPnl {
+  period_ym: string
+  year: number
+  month: number
+  qty_sold: number
+  qty_refund: number
+  gross_revenue: number
+  marketplace_fee: number
+  take_rate_pct: number
+  net_payout: number
+  hpp_total: number
+  product_profit: number
+  product_margin_pct: number
+  total_ads: number
+  blended_roas: number
+  total_opex: number
+  net_profit_before_shrinkage: number
+  shrinkage_loss: number
+  real_net_profit: number
+  channels: {
+    shopee: number
+    tiktok: number
+    website: number
+    offline: number
+  }
+  ads_opex: MonthlyAdsOpexRecord | null
+}
+
+export interface YearlyPnlSummary {
+  year: number
+  qty_sold: number
+  qty_refund: number
+  gross_revenue: number
+  marketplace_fee: number
+  take_rate_pct: number
+  net_payout: number
+  hpp_total: number
+  product_profit: number
+  product_margin_pct: number
+  total_ads: number
+  blended_roas: number
+  total_opex: number
+  shrinkage_loss: number
+  real_net_profit: number
+}
+
+export interface DmMonthlyTarget {
+  id: string
+  period_ym: string
+  phase_label: string
+  target_omzet_total: number
+  target_omzet_ads_only: number
+  budget_ads_total: number
+  budget_shopee_ads: number
+  budget_tiktok_ads: number
+  budget_meta_ads: number
+  budget_sample_affiliate: number
+  target_video_count: number
+  actual_video_count: number
+  target_live_hours: number
+  actual_live_hours: number
+  target_ig_posts: number
+  actual_ig_posts: number
+  target_affiliates_active: number
+  actual_affiliates_active: number
+  notes: string | null
+}
+
+export type ReturnLossChannel = 'shopee' | 'tiktok' | 'website' | 'offline'
+export type ReturnLossType = 'lost_in_transit' | 'swapped_return' | 'damaged_return' | 'rts_overdue'
+export type ReturnClaimStatus = 'open' | 'claimed' | 'reimbursed' | 'written_off'
+
+export interface ReturnLossLog {
+  id: string
+  log_date: string
+  period_ym: string
+  channel: ReturnLossChannel
+  loss_type: ReturnLossType
+  order_number: string | null
+  tracking_number: string | null
+  sku: string | null
+  product_name: string
+  qty: number
+  hpp_loss: number
+  claim_status: ReturnClaimStatus
+  reimbursed_amount: number
+  evidence_url: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface PnlDashboardData {
+  monthlyRows: ConsolidatedMonthlyPnl[]
+  yearlySummaries: YearlyPnlSummary[]
+  channelRecords: MonthlyPnlChannelRecord[]
+  dmTargets: DmMonthlyTarget[]
+  returnLogs: ReturnLossLog[]
+}

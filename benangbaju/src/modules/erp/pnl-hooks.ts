@@ -1,0 +1,88 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  getPnlDashboardAction,
+  upsertChannelMonthlyPnlAction,
+  upsertMonthlyAdsOpexAction,
+  importMetaCsvMonthsAction,
+  updateDmMonthlyActualsAction,
+  createReturnLossLogAction,
+  updateReturnLossStatusAction,
+  deleteReturnLossLogAction,
+} from './pnl-actions'
+
+export function usePnlDashboard() {
+  return useQuery({
+    queryKey: ['admin', 'erp', 'pnl'],
+    queryFn: () => getPnlDashboardAction(),
+  })
+}
+
+export function useUpsertChannelMonthlyPnl() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: upsertChannelMonthlyPnlAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useUpsertMonthlyAdsOpex() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: upsertMonthlyAdsOpexAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useImportMetaCsvMonths() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: importMetaCsvMonthsAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useUpdateDmMonthlyActuals() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateDmMonthlyActualsAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useCreateReturnLossLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: createReturnLossLogAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useUpdateReturnLossStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateReturnLossStatusAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
+export function useDeleteReturnLossLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteReturnLossLogAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
