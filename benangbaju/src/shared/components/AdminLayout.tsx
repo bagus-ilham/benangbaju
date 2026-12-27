@@ -64,13 +64,14 @@ const menuItems: AdminMenuItem[] = [
   { name: 'Stock Opname (SO)', href: '/admin/stok-opname', handDrawnName: 'package', section: 'erp' },
   { name: 'Offline & Event', href: '/admin/penjualan-offline', handDrawnName: 'shopping-bag', section: 'erp' },
   { name: 'Laba Rugi & KPI', href: '/admin/laba-rugi', handDrawnName: 'sparkles', section: 'erp' },
+  { name: 'Tracker Kerja', href: '/admin/tracker-kerja', handDrawnName: 'check-circle', section: 'erp' },
 ]
 
 const mobileBottomNavItems: { label: string; href: string; icon: HandDrawnIconName }[] = [
+  { label: 'Tracker', href: '/admin/tracker-kerja', icon: 'check-circle' },
   { label: 'Kas', href: '/admin/keuangan', icon: 'clipboard-list' },
   { label: 'Produksi', href: '/admin/produksi', icon: 'measuring-tape' },
   { label: 'Offline', href: '/admin/penjualan-offline', icon: 'shopping-bag' },
-  { label: 'SO Stok', href: '/admin/stok-opname', icon: 'package' },
   { label: 'Laba Rugi', href: '/admin/laba-rugi', icon: 'sparkles' },
 ]
 
