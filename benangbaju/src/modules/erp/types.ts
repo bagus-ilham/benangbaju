@@ -53,6 +53,8 @@ export interface CashflowEntry {
   target_wallet_name?: string | null
 }
 
+export type StockBucket = 'grade_a' | 'reject' | 'sample' | 'display'
+
 export interface BalanceSheetSummary {
   total_cash: number
   total_fabric_value: number
@@ -62,6 +64,11 @@ export interface BalanceSheetSummary {
   total_assets: number
   total_loan_remaining: number
   net_equity: number
+  // Separate pcs info (non-asset buckets valued at Rp0 in Balance Sheet)
+  total_grade_a_pcs: number
+  total_reject_pcs: number
+  total_sample_pcs: number
+  total_display_pcs: number
 }
 
 export interface FinanceOverviewData {
@@ -130,6 +137,7 @@ export interface ProductionBatchItem {
   qty_good: number
   qty_reject: number
   qty_synced_to_stock: number
+  qty_reject_synced_to_stock?: number
   hpp_actual_per_pcs: number
   sku?: string
   product_name?: string
@@ -166,6 +174,9 @@ export interface ErpVariantOption {
   variant_name: string
   price: number
   stock: number
+  stock_reject: number
+  stock_sample: number
+  stock_display: number
   hpp_cost: number
   fabric_consumption_m: number
   tailoring_cost: number
@@ -201,7 +212,13 @@ export interface StockOpnameOverviewData {
   history: StockOpnameRecord[]
 }
 
-export type OfflineChannel = 'event' | 'whatsapp' | 'reject_sale' | 'offline_direct' | 'sample'
+export type OfflineChannel =
+  | 'event'
+  | 'whatsapp'
+  | 'reject_sale'
+  | 'display_sale'
+  | 'offline_direct'
+  | 'sample'
 
 export interface OfflineEvent {
   id: string
@@ -248,6 +265,7 @@ export interface OfflineSale {
   sale_code: string
   sale_date: string
   channel: OfflineChannel
+  stock_bucket?: StockBucket
   event_id: string | null
   event_name?: string | null
   wallet_id: string | null

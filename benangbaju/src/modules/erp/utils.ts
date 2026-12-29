@@ -1,4 +1,21 @@
-import type { FabricPurchaseUnit } from './types'
+import type { FabricPurchaseUnit, OfflineChannel, StockBucket } from './types'
+
+export const STOCK_BUCKET_LABELS: Record<StockBucket, string> = {
+  grade_a: 'Jualan (Grade A)',
+  reject: 'Reject (Grade B)',
+  sample: 'Sample / Foto',
+  display: 'Display / Live',
+}
+
+/**
+ * Default source stock bucket for each offline channel.
+ */
+export function getDefaultStockBucketForChannel(channel: OfflineChannel): StockBucket {
+  if (channel === 'reject_sale') return 'reject'
+  if (channel === 'display_sale') return 'display'
+  if (channel === 'sample') return 'sample'
+  return 'grade_a'
+}
 
 export const YARD_TO_METER = 0.9144
 export const DEFAULT_METERS_PER_KG = 4.5

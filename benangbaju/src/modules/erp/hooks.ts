@@ -11,6 +11,7 @@ import {
   receiveProductionBatchAction,
   getStockOpnameDataAction,
   finalizeStockOpnameAction,
+  transferStockBucketAction,
   getOfflineOverviewAction,
   createOfflineEventAction,
   returnEventDepositAction,
@@ -114,6 +115,17 @@ export function useFinalizeStockOpname() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: finalizeStockOpnameAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+    },
+  })
+}
+
+export function useTransferStockBucket() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: transferStockBucketAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })

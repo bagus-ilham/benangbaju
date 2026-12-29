@@ -11,8 +11,13 @@ import {
   useReturnEventDeposit,
   useCreateOfflineSale,
 } from '@/modules/erp/hooks'
-import { calculateOfflineSaleBreakdown, formatIdr } from '@/modules/erp/utils'
-import type { OfflineChannel } from '@/modules/erp/types'
+import {
+  calculateOfflineSaleBreakdown,
+  formatIdr,
+  getDefaultStockBucketForChannel,
+  STOCK_BUCKET_LABELS,
+} from '@/modules/erp/utils'
+import type { ErpVariantOption, OfflineChannel, StockBucket } from '@/modules/erp/types'
 
 const TODAY = () => new Date().toISOString().slice(0, 10)
 
@@ -27,9 +32,17 @@ interface DraftSaleItem {
 const CHANNEL_LABELS: Record<OfflineChannel, string> = {
   event: 'Event / Bazar Pop-Up',
   whatsapp: 'WhatsApp Manual',
-  reject_sale: 'Flash Sale Rijek',
+  reject_sale: 'Flash Sale Rijek (Grade B)',
+  display_sale: 'Jual Ex-Display / Preloved Live',
   offline_direct: 'Offline Langsung / Walk-in',
   sample: 'Sample Gratis / Affiliate (Rp0)',
+}
+
+function getVariantBucketStock(v: ErpVariantOption, bucket: StockBucket): number {
+  if (bucket === 'reject') return v.stock_reject
+  if (bucket === 'sample') return v.stock_sample
+  if (bucket === 'display') return v.stock_display
+  return v.stock
 }
 
 export default function PenjualanOfflinePage(): React.JSX.Element {
@@ -43,6 +56,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
   // --- SALE FORM STATE ---
   const [saleDate, setSaleDate] = useState(TODAY)
   const [channel, setChannel] = useState<OfflineChannel>('event')
+  const [stockBucket, setStockBucket] = useState<StockBucket>('grade_a')
   const [eventId, setEventId] = useState('')
   const [saleWalletId, setSaleWalletId] = useState('')
   const [customerName, setCustomerName] = useState('')
@@ -90,6 +104,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
   }
 
   // Live sale calculation
+  const isZeroHppRecovery = stockBucket !== 'grade_a'
   const salePreview = useMemo(() => {
     let gross = 0
     let totalHpp = 0
@@ -98,7 +113,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
       const q = Math.max(0, Math.round(Number(it.qty) || 0))
       const price = Math.max(0, Math.round(Number(it.unit_price) || 0))
       gross += q * price
-      totalHpp += q * (v?.hpp_cost || 0)
+      totalHpp += isZeroHppRecovery ? 0 : q * (v?.hpp_cost || 0)
     }
     return calculateOfflineSaleBreakdown({
       grossAmount: channel === 'sample' ? 0 : gross,
@@ -107,7 +122,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
       qrisFeePct: channel === 'sample' ? 0 : Number(qrisFeePct) || 0,
       totalHpp,
     })
-  }, [saleItems, variantMap, channel, discountAmount, sharingFeePct, qrisFeePct])
+  }, [saleItems, variantMap, channel, discountAmount, sharingFeePct, qrisFeePct, isZeroHppRecovery])
 
   const handleSubmitSale = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -135,6 +150,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
       const res = await createSale.mutateAsync({
         sale_date: saleDate,
         channel,
+        stock_bucket: stockBucket,
         event_id: channel === 'event' ? eventId || null : null,
         wallet_id: channel === 'sample' ? null : saleWalletId || defaultWalletId,
         customer_name: customerName.trim() || null,
@@ -291,6 +307,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
                     onChange={(e) => {
                       const next = e.target.value as OfflineChannel
                       setChannel(next)
+                      setStockBucket(getDefaultStockBucketForChannel(next))
                       if (next !== 'event') {
                         setSharingFeePct('0')
                         setQrisFeePct(next === 'offline_direct' ? '0.7' : '0')
@@ -305,6 +322,29 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* Sumber Ember Stok Selector */}
+              <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-semibold text-brand-plum">Potong dari Ember Stok:</span>
+                  {isZeroHppRecovery && channel !== 'sample' && (
+                    <p className="text-[11px] text-emerald-700 mt-0.5">
+                      HPP dicatat Rp0 (nilai buku non-aset) → 100% dana bersih masuk jadi recovery kas!
+                    </p>
+                  )}
+                </div>
+                <select
+                  value={stockBucket}
+                  onChange={(e) => setStockBucket(e.target.value as StockBucket)}
+                  className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white font-semibold text-brand-plum"
+                >
+                  {(Object.keys(STOCK_BUCKET_LABELS) as StockBucket[]).map((b) => (
+                    <option key={b} value={b}>
+                      {STOCK_BUCKET_LABELS[b]}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {channel === 'event' && (
@@ -399,7 +439,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
                         <option value="">-- Pilih Varian (SKU + Warna + Ukuran) --</option>
                         {variants.map((v) => (
                           <option key={v.id} value={v.id}>
-                            [{v.sku}] {v.product_name} — {v.variant_name} (Stok: {v.stock})
+                            [{v.sku}] {v.product_name} — {v.variant_name} ({STOCK_BUCKET_LABELS[stockBucket]}: {getVariantBucketStock(v, stockBucket)})
                           </option>
                         ))}
                       </select>
@@ -510,7 +550,11 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
                   <span className="text-brand-gold">{formatIdr(salePreview.netAmount)}</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-brand-cream/75">
-                  <span>Est. Laba Kotor (stlh HPP {formatIdr(salePreview.totalHpp)})</span>
+                  <span>
+                    {isZeroHppRecovery
+                      ? 'Recovery Bersih (HPP Rp0 — Non-Grade A)'
+                      : `Est. Laba Kotor (stlh HPP ${formatIdr(salePreview.totalHpp)})`}
+                  </span>
                   <span>{formatIdr(salePreview.estimatedProfit)}</span>
                 </div>
               </div>

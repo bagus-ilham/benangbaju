@@ -7,6 +7,8 @@ import {
   convertPurchaseToMeters,
   calculateOfflineSaleBreakdown,
   generateCode,
+  getDefaultStockBucketForChannel,
+  STOCK_BUCKET_LABELS,
 } from './utils'
 import type {
   FinanceOverviewData,
@@ -22,7 +24,15 @@ import type {
   ErpVariantOption,
   OfflineEvent,
   OfflineSale,
+  StockBucket,
 } from './types'
+
+const BUCKET_COLUMN_MAP: Record<StockBucket, 'stock' | 'stock_reject' | 'stock_sample' | 'stock_display'> = {
+  grade_a: 'stock',
+  reject: 'stock_reject',
+  sample: 'stock_sample',
+  display: 'stock_display',
+}
 
 // Untyped Supabase service client for new ERP tables (stays compatible before/after `db:types` regen)
 function getErpDb(): SupabaseClient {
@@ -90,7 +100,7 @@ async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOption[]>
   const { data, error } = await db
     .from('product_variants')
     .select(
-      'id, product_id, sku, name, price, stock, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name)'
+      'id, product_id, sku, name, price, stock, stock_reject, stock_sample, stock_display, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name)'
     )
     .order('sku', { ascending: true })
 
@@ -111,6 +121,9 @@ async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOption[]>
         variant_name: v.name || '',
         price: Number(v.price || 0),
         stock: Number(v.stock || 0),
+        stock_reject: 0,
+        stock_sample: 0,
+        stock_display: 0,
         hpp_cost: 95417,
         fabric_consumption_m: 1.5,
         tailoring_cost: 30000,
@@ -130,6 +143,9 @@ async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOption[]>
       variant_name: v.name || '',
       price: Number(v.price || 0),
       stock: Number(v.stock || 0),
+      stock_reject: Number(v.stock_reject || 0),
+      stock_sample: Number(v.stock_sample || 0),
+      stock_display: Number(v.stock_display || 0),
       hpp_cost: Number(v.hpp_cost ?? 95417),
       fabric_consumption_m: Number(v.fabric_consumption_m ?? 1.5),
       tailoring_cost: Number(v.tailoring_cost ?? 30000),
@@ -232,6 +248,11 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
     0
   )
 
+  const total_grade_a_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0)
+  const total_reject_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_reject), 0)
+  const total_sample_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_sample), 0)
+  const total_display_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_display), 0)
+
   return {
     wallets,
     loans,
@@ -246,6 +267,10 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
       total_assets,
       total_loan_remaining,
       net_equity: total_assets - total_loan_remaining,
+      total_grade_a_pcs,
+      total_reject_pcs,
+      total_sample_pcs,
+      total_display_pcs,
     },
     monthlyTotals: {
       totalIn,
@@ -693,7 +718,7 @@ const receiveBatchSchema = z.object({
 
 export async function receiveProductionBatchAction(
   input: z.infer<typeof receiveBatchSchema>
-): Promise<{ syncedPcs: number; hppPerPcs: number }> {
+): Promise<{ syncedPcs: number; syncedRejectPcs: number; hppPerPcs: number }> {
   const { user } = await requireAdmin()
   const parsed = receiveBatchSchema.parse(input)
   const db = getErpDb()
@@ -716,37 +741,63 @@ export async function receiveProductionBatchAction(
     Number(batch.total_fabric_cost || 0) +
     Math.round(parsed.tailoring_fee_total) +
     Math.round(parsed.accessories_fee_total)
+  // Full batch cost is absorbed by Grade A good pcs -> Grade B reject carries Rp0 book value
   const hppPerPcs = totalGoodAll > 0 ? Math.round(totalBatchCost / totalGoodAll) : 0
 
   let syncedPcs = 0
+  let syncedRejectPcs = 0
   for (const item of parsed.items) {
     const prev = existingMap.get(item.id)
     const prevSynced = Number(prev?.qty_synced_to_stock || 0)
+    const prevRejectSynced = Number(prev?.qty_reject_synced_to_stock || 0)
     const deltaGood = parsed.sync_good_to_stock ? Math.max(0, item.qty_good - prevSynced) : 0
+    const deltaReject = parsed.sync_good_to_stock ? Math.max(0, item.qty_reject - prevRejectSynced) : 0
 
-    if (deltaGood > 0) {
+    if (deltaGood > 0 || deltaReject > 0) {
       const { data: vRow } = await db
         .from('product_variants')
-        .select('stock')
+        .select('stock, stock_reject')
         .eq('id', item.variant_id)
         .single()
       const qtyBefore = Number(vRow?.stock || 0)
       const qtyAfter = qtyBefore + deltaGood
+      const rejBefore = Number(vRow?.stock_reject || 0)
+      const rejAfter = rejBefore + deltaReject
+
       await db
         .from('product_variants')
-        .update({ stock: qtyAfter, ...(hppPerPcs > 0 ? { hpp_cost: hppPerPcs } : {}) })
+        .update({
+          ...(deltaGood > 0 ? { stock: qtyAfter } : {}),
+          ...(deltaReject > 0 ? { stock_reject: rejAfter } : {}),
+          ...(deltaGood > 0 && hppPerPcs > 0 ? { hpp_cost: hppPerPcs } : {}),
+        })
         .eq('id', item.variant_id)
 
-      await db.from('stock_mutations').insert({
-        variant_id: item.variant_id,
-        type: 'in',
-        qty: deltaGood,
-        qty_before: qtyBefore,
-        qty_after: qtyAfter,
-        note: `Terima Produksi Makloon ${batch.batch_code} (+${deltaGood} pcs bagus)`,
-        created_by: user.id,
-      })
-      syncedPcs += deltaGood
+      if (deltaGood > 0) {
+        await db.from('stock_mutations').insert({
+          variant_id: item.variant_id,
+          type: 'in',
+          qty: deltaGood,
+          qty_before: qtyBefore,
+          qty_after: qtyAfter,
+          note: `Terima Produksi Makloon ${batch.batch_code} (+${deltaGood} pcs Grade A)`,
+          created_by: user.id,
+        })
+        syncedPcs += deltaGood
+      }
+
+      if (deltaReject > 0) {
+        await db.from('stock_mutations').insert({
+          variant_id: item.variant_id,
+          type: 'adjustment',
+          qty: deltaReject,
+          qty_before: rejBefore,
+          qty_after: rejAfter,
+          note: `Terima QC Rijek ${batch.batch_code} (+${deltaReject} pcs -> Stok Reject Grade B)`,
+          created_by: user.id,
+        })
+        syncedRejectPcs += deltaReject
+      }
     }
 
     await db
@@ -755,6 +806,7 @@ export async function receiveProductionBatchAction(
         qty_good: item.qty_good,
         qty_reject: item.qty_reject,
         qty_synced_to_stock: prevSynced + deltaGood,
+        qty_reject_synced_to_stock: prevRejectSynced + deltaReject,
         hpp_actual_per_pcs: hppPerPcs,
         updated_at: new Date().toISOString(),
       })
@@ -799,7 +851,7 @@ export async function receiveProductionBatchAction(
     await recalculateWalletBalances(db)
   }
 
-  return { syncedPcs, hppPerPcs }
+  return { syncedPcs, syncedRejectPcs, hppPerPcs }
 }
 
 // ============================================================================
@@ -840,6 +892,9 @@ const finalizeSoSchema = z.object({
         variant_name: z.string(),
         system_stock: z.number().int(),
         physical_stock: z.number().int().nonnegative(),
+        physical_reject: z.number().int().nonnegative().default(0),
+        physical_sample: z.number().int().nonnegative().default(0),
+        physical_display: z.number().int().nonnegative().default(0),
         unit_hpp: z.number().nonnegative(),
       })
     )
@@ -864,6 +919,7 @@ export async function finalizeStockOpnameAction(
     const diffVal = Math.round(diff * it.unit_hpp)
     totalPhysical += it.physical_stock
     totalDiffQty += diff
+    // Only Grade A physical_stock is valued in Balance Sheet asset value
     totalAssetValue += Math.round(it.physical_stock * it.unit_hpp)
     totalDiffValue += diffVal
     return {
@@ -873,6 +929,9 @@ export async function finalizeStockOpnameAction(
       variant_name: it.variant_name,
       system_stock: it.system_stock,
       physical_stock: it.physical_stock,
+      physical_reject: it.physical_reject,
+      physical_sample: it.physical_sample,
+      physical_display: it.physical_display,
       diff_qty: diff,
       unit_hpp: Math.round(it.unit_hpp),
       diff_value: diffVal,
@@ -901,11 +960,17 @@ export async function finalizeStockOpnameAction(
     .from('stock_opname_items')
     .insert(itemRows.map((r) => ({ ...r, opname_id: opname.id })))
 
-  // Apply stock & HPP updates to product_variants + audit in stock_mutations
+  // Apply all 4 stock buckets & HPP updates to product_variants + audit in stock_mutations
   for (const r of itemRows) {
     await db
       .from('product_variants')
-      .update({ stock: r.physical_stock, hpp_cost: r.unit_hpp })
+      .update({
+        stock: r.physical_stock,
+        stock_reject: r.physical_reject,
+        stock_sample: r.physical_sample,
+        stock_display: r.physical_display,
+        hpp_cost: r.unit_hpp,
+      })
       .eq('id', r.variant_id)
 
     if (r.diff_qty !== 0) {
@@ -915,7 +980,7 @@ export async function finalizeStockOpnameAction(
         qty: r.diff_qty,
         qty_before: r.system_stock,
         qty_after: r.physical_stock,
-        note: `Stock Opname ${opnameCode} (Fisik: ${r.physical_stock}, Sistem: ${r.system_stock})`,
+        note: `Stock Opname ${opnameCode} (Grade A: ${r.physical_stock}, Reject: ${r.physical_reject}, Sample: ${r.physical_sample}, Display: ${r.physical_display})`,
         created_by: user.id,
       })
     }
@@ -926,6 +991,72 @@ export async function finalizeStockOpnameAction(
     total_diff_qty: totalDiffQty,
     total_asset_value: totalAssetValue,
   }
+}
+
+const transferBucketSchema = z.object({
+  variant_id: z.string().uuid(),
+  from_bucket: z.enum(['grade_a', 'reject', 'sample', 'display']),
+  to_bucket: z.enum(['grade_a', 'reject', 'sample', 'display']),
+  qty: z.number().int().positive(),
+  notes: z.string().nullable().optional(),
+})
+
+export async function transferStockBucketAction(
+  input: z.infer<typeof transferBucketSchema>
+): Promise<{ variant_id: string; qty: number }> {
+  const { user } = await requireAdmin()
+  const parsed = transferBucketSchema.parse(input)
+  if (parsed.from_bucket === parsed.to_bucket) {
+    throw new Error('Ember stok asal dan tujuan harus berbeda')
+  }
+
+  const db = getErpDb()
+  const fromCol = BUCKET_COLUMN_MAP[parsed.from_bucket]
+  const toCol = BUCKET_COLUMN_MAP[parsed.to_bucket]
+
+  const { data: vRow, error: vErr } = await db
+    .from('product_variants')
+    .select('id, sku, stock, stock_reject, stock_sample, stock_display')
+    .eq('id', parsed.variant_id)
+    .single()
+  if (vErr || !vRow) wrapDbError(vErr, 'Varian tidak ditemukan')
+
+  const fromBefore = Number((vRow as Record<string, unknown>)[fromCol] || 0)
+  const toBefore = Number((vRow as Record<string, unknown>)[toCol] || 0)
+  if (fromBefore < parsed.qty) {
+    throw new Error(
+      `Stok ${STOCK_BUCKET_LABELS[parsed.from_bucket]} hanya ${fromBefore} pcs (tidak cukup untuk pindah ${parsed.qty} pcs)`
+    )
+  }
+
+  const fromAfter = fromBefore - parsed.qty
+  const toAfter = toBefore + parsed.qty
+
+  const { error: uErr } = await db
+    .from('product_variants')
+    .update({
+      [fromCol]: fromAfter,
+      [toCol]: toAfter,
+    })
+    .eq('id', parsed.variant_id)
+  if (uErr) wrapDbError(uErr, 'Gagal memindahkan stok antar ember')
+
+  await db.from('stock_mutations').insert({
+    variant_id: parsed.variant_id,
+    type: 'adjustment',
+    qty: parsed.from_bucket === 'grade_a' ? -parsed.qty : parsed.to_bucket === 'grade_a' ? parsed.qty : 0,
+    qty_before: Number(vRow.stock || 0),
+    qty_after:
+      parsed.from_bucket === 'grade_a'
+        ? fromAfter
+        : parsed.to_bucket === 'grade_a'
+          ? toAfter
+          : Number(vRow.stock || 0),
+    note: `Pindah Stok: ${parsed.qty} pcs dari ${STOCK_BUCKET_LABELS[parsed.from_bucket]} -> ${STOCK_BUCKET_LABELS[parsed.to_bucket]}${parsed.notes ? ` (${parsed.notes.trim()})` : ''}`,
+    created_by: user.id,
+  })
+
+  return { variant_id: parsed.variant_id, qty: parsed.qty }
 }
 
 // ============================================================================
@@ -1134,7 +1265,8 @@ export async function returnEventDepositAction(
 
 const createOfflineSaleSchema = z.object({
   sale_date: z.string().min(8),
-  channel: z.enum(['event', 'whatsapp', 'reject_sale', 'offline_direct', 'sample']),
+  channel: z.enum(['event', 'whatsapp', 'reject_sale', 'display_sale', 'offline_direct', 'sample']),
+  stock_bucket: z.enum(['grade_a', 'reject', 'sample', 'display']).optional(),
   event_id: z.string().uuid().nullable().optional(),
   wallet_id: z.string().uuid().nullable().optional(),
   customer_name: z.string().nullable().optional(),
@@ -1164,8 +1296,16 @@ export async function createOfflineSaleAction(
   const parsed = createOfflineSaleSchema.parse(input)
   const db = getErpDb()
 
+  const stockBucket: StockBucket = parsed.stock_bucket ?? getDefaultStockBucketForChannel(parsed.channel)
+  const bucketCol = BUCKET_COLUMN_MAP[stockBucket]
+  // Non-Grade-A buckets (Reject / Display / Sample) carry Rp0 book value in Balance Sheet,
+  // so selling them yields 100% recovery profit with zero P&L double-counting!
+  const isZeroHppRecovery = stockBucket !== 'grade_a'
+
   const grossAmount = parsed.items.reduce((acc, it) => acc + it.qty * it.unit_price, 0)
-  const totalHpp = parsed.items.reduce((acc, it) => acc + it.qty * it.unit_hpp, 0)
+  const totalHpp = isZeroHppRecovery
+    ? 0
+    : parsed.items.reduce((acc, it) => acc + it.qty * it.unit_hpp, 0)
 
   const calc = calculateOfflineSaleBreakdown({
     grossAmount: parsed.channel === 'sample' ? 0 : grossAmount,
@@ -1175,7 +1315,15 @@ export async function createOfflineSaleAction(
     totalHpp,
   })
 
-  const saleCode = generateCode(parsed.channel === 'event' ? 'EVN' : 'OFF')
+  const saleCode = generateCode(
+    parsed.channel === 'event'
+      ? 'EVN'
+      : parsed.channel === 'reject_sale'
+        ? 'RJK'
+        : parsed.channel === 'display_sale'
+          ? 'DSP'
+          : 'OFF'
+  )
 
   const { data: sale, error: sErr } = await db
     .from('offline_sales')
@@ -1183,6 +1331,7 @@ export async function createOfflineSaleAction(
       sale_code: saleCode,
       sale_date: parsed.sale_date,
       channel: parsed.channel,
+      stock_bucket: stockBucket,
       event_id: parsed.channel === 'event' ? parsed.event_id || null : null,
       wallet_id: parsed.wallet_id || null,
       customer_name: parsed.customer_name?.trim() || null,
@@ -1210,28 +1359,31 @@ export async function createOfflineSaleAction(
       variant_name: it.variant_name,
       qty: it.qty,
       unit_price: Math.round(parsed.channel === 'sample' ? 0 : it.unit_price),
-      unit_hpp: Math.round(it.unit_hpp),
+      unit_hpp: isZeroHppRecovery ? 0 : Math.round(it.unit_hpp),
       subtotal: Math.round(parsed.channel === 'sample' ? 0 : it.qty * it.unit_price),
     }))
   )
 
-  // Deduct stock & log stock_mutations
+  // Deduct matching stock bucket & log stock_mutations
   for (const it of parsed.items) {
     const { data: vRow } = await db
       .from('product_variants')
-      .select('stock')
+      .select('stock, stock_reject, stock_sample, stock_display')
       .eq('id', it.variant_id)
       .single()
-    const qtyBefore = Number(vRow?.stock || 0)
+    const qtyBefore = Number((vRow as Record<string, unknown> | null)?.[bucketCol] || 0)
     const qtyAfter = Math.max(0, qtyBefore - it.qty)
-    await db.from('product_variants').update({ stock: qtyAfter }).eq('id', it.variant_id)
+    await db
+      .from('product_variants')
+      .update({ [bucketCol]: qtyAfter })
+      .eq('id', it.variant_id)
     await db.from('stock_mutations').insert({
       variant_id: it.variant_id,
       type: 'out',
       qty: -it.qty,
       qty_before: qtyBefore,
       qty_after: qtyAfter,
-      note: `Penjualan ${parsed.channel.toUpperCase()} ${saleCode}${parsed.customer_name ? ` (${parsed.customer_name})` : ''}`,
+      note: `Penjualan ${parsed.channel.toUpperCase()} [${STOCK_BUCKET_LABELS[stockBucket]}] ${saleCode}${parsed.customer_name ? ` (${parsed.customer_name})` : ''}`,
       created_by: user.id,
     })
   }

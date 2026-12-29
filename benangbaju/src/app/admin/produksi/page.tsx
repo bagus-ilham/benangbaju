@@ -273,7 +273,7 @@ export default function ProduksiPage(): React.JSX.Element {
         })),
       })
       toast.success(
-        `QC tersimpan! +${res.syncedPcs} pcs masuk stok gudang. HPP aktual: ${formatIdr(res.hppPerPcs)}/pcs`
+        `QC tersimpan! +${res.syncedPcs} pcs Grade A${res.syncedRejectPcs > 0 ? ` & +${res.syncedRejectPcs} pcs Reject (Grade B)` : ''}. HPP Grade A: ${formatIdr(res.hppPerPcs)}/pcs`
       )
       setReceivingBatch(null)
     } catch (err) {
@@ -1200,7 +1200,10 @@ export default function ProduksiPage(): React.JSX.Element {
                     checked={receiveSyncStock}
                     onChange={(e) => setReceiveSyncStock(e.target.checked)}
                   />
-                  <span>Otomatis tambah stok ke Katalog Website (product_variants) & mutasi stok</span>
+                  <span>
+                    Otomatis masukkan <strong>Qty Bagus → Stok Jualan (Grade A)</strong> &amp;{' '}
+                    <strong>Qty Rijek → Stok Reject (Grade B)</strong>
+                  </span>
                 </label>
                 {!receivingBatch.is_paid && (
                   <>

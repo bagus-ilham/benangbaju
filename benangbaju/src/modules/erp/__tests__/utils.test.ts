@@ -4,6 +4,7 @@ import {
   calculateExpectedPcs,
   calculateOfflineSaleBreakdown,
   formatIdr,
+  getDefaultStockBucketForChannel,
   YARD_TO_METER,
   DEFAULT_METERS_PER_KG,
 } from '../utils'
@@ -77,6 +78,16 @@ describe('ERP Utilities', () => {
       expect(formatIdr(100000000)).toBe('Rp100.000.000')
       expect(formatIdr(-50000)).toBe('-Rp50.000')
       expect(formatIdr(0)).toBe('Rp0')
+    })
+  })
+
+  describe('getDefaultStockBucketForChannel', () => {
+    it('maps offline channels to their expected stock buckets', () => {
+      expect(getDefaultStockBucketForChannel('reject_sale')).toBe('reject')
+      expect(getDefaultStockBucketForChannel('display_sale')).toBe('display')
+      expect(getDefaultStockBucketForChannel('sample')).toBe('sample')
+      expect(getDefaultStockBucketForChannel('event')).toBe('grade_a')
+      expect(getDefaultStockBucketForChannel('whatsapp')).toBe('grade_a')
     })
   })
 })

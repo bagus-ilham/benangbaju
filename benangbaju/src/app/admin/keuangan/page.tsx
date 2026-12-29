@@ -137,12 +137,18 @@ export default function KeuanganPage(): React.JSX.Element {
       ['NERACA RINGKAS', 'NOMINAL (RP)'],
       ['Total Kas (3 Dompet)', String(data.balanceSheet.total_cash)],
       ['Nilai Stok Kain', String(data.balanceSheet.total_fabric_value)],
-      ['Nilai Stok Baju Jadi', String(data.balanceSheet.total_finished_goods_value)],
+      ['Nilai Stok Baju Jadi (Grade A Saja)', String(data.balanceSheet.total_finished_goods_value)],
       ['Deposit Makloon Mengendap', String(data.balanceSheet.total_vendor_deposits)],
       ['Deposit Event Ditahan', String(data.balanceSheet.total_event_deposits)],
       ['TOTAL ASET', String(data.balanceSheet.total_assets)],
       ['Sisa Pinjaman Modal Ayah (0% Bunga)', String(data.balanceSheet.total_loan_remaining)],
       ['EKUITAS BERSIH', String(data.balanceSheet.net_equity)],
+      [],
+      ['INFO JUMLAH PCS STOK (NON-ASET DINILAI RP0)', 'QTY (PCS)'],
+      ['Stok Jualan Grade A (Masuk Neraca)', String(data.balanceSheet.total_grade_a_pcs)],
+      ['Stok Reject / Grade B (Nilai Buku Rp0)', String(data.balanceSheet.total_reject_pcs)],
+      ['Stok Sample / Foto (Nilai Buku Rp0)', String(data.balanceSheet.total_sample_pcs)],
+      ['Stok Display / Live (Nilai Buku Rp0)', String(data.balanceSheet.total_display_pcs)],
       [],
     ]
     if (primaryLoan) {
@@ -267,7 +273,7 @@ export default function KeuanganPage(): React.JSX.Element {
             <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_fabric_value)}</p>
           </div>
           <div className="rounded-xl bg-white/10 p-3">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Stok Baju Jadi</p>
+            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Stok Baju (Grade A)</p>
             <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_finished_goods_value)}</p>
           </div>
           <div className="rounded-xl bg-white/10 p-3">
@@ -277,6 +283,24 @@ export default function KeuanganPage(): React.JSX.Element {
           <div className="rounded-xl bg-white/10 p-3 col-span-2 sm:col-span-1">
             <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Deposit Event</p>
             <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_event_deposits)}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-brand-cream/80">
+          <span className="text-brand-cream/65">Info Pcs Gudang (Non-Grade A dinilai Rp0 di Neraca):</span>
+          <div className="flex flex-wrap gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-white/10">
+              Grade A: <strong className="text-white">{bs.total_grade_a_pcs} pcs</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200">
+              Reject (B): <strong>{bs.total_reject_pcs} pcs</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-200">
+              Sample: <strong>{bs.total_sample_pcs} pcs</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-pink-400/20 text-pink-200">
+              Display: <strong>{bs.total_display_pcs} pcs</strong>
+            </span>
           </div>
         </div>
       </section>
