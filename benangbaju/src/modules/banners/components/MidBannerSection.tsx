@@ -49,7 +49,6 @@ export function MidBannerSection({ banners }: MidBannerSectionProps): React.JSX.
   })
 
   const {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     props: { srcSet: mobileSrcSet, alt, ...restMobile },
   } = getImageProps({
     ...commonProps,

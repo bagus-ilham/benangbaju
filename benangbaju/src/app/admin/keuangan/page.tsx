@@ -11,10 +11,14 @@ import {
   useDeleteCashflowEntry,
   useUpdateWalletInitialBalance,
 } from '@/modules/erp/hooks'
-import { CASHFLOW_CATEGORIES, LOAN_BUCKETS, formatIdr } from '@/modules/erp/utils'
+import {
+  CASHFLOW_CATEGORIES,
+  LOAN_BUCKETS,
+  downloadCsvFile,
+  formatIdr,
+  getTodayWib,
+} from '@/modules/erp/utils'
 import type { CashflowEntryType } from '@/modules/erp/types'
-
-const TODAY = () => new Date().toISOString().slice(0, 10)
 
 export default function KeuanganPage(): React.JSX.Element {
   const { data, isLoading, error, refetch } = useFinanceOverview()
@@ -24,7 +28,7 @@ export default function KeuanganPage(): React.JSX.Element {
 
   // Form state for quick cashflow entry
   const [entryType, setEntryType] = useState<CashflowEntryType>('out')
-  const [entryDate, setEntryDate] = useState<string>(TODAY)
+  const [entryDate, setEntryDate] = useState<string>(getTodayWib)
   const [walletId, setWalletId] = useState<string>('')
   const [targetWalletId, setTargetWalletId] = useState<string>('')
   const [category, setCategory] = useState<string>(CASHFLOW_CATEGORIES.out[0])
@@ -131,8 +135,9 @@ export default function KeuanganPage(): React.JSX.Element {
 
   const handleExportAyahCsv = () => {
     if (!data) return
+    const todayWib = getTodayWib()
     const rows: string[][] = [
-      ['LAPORAN MODAL & ASET BENANGBAJU', new Date().toISOString().slice(0, 10)],
+      ['LAPORAN MODAL & ASET BENANGBAJU', todayWib],
       [],
       ['NERACA RINGKAS', 'NOMINAL (RP)'],
       ['Total Kas (3 Dompet)', String(data.balanceSheet.total_cash)],
@@ -170,17 +175,10 @@ export default function KeuanganPage(): React.JSX.Element {
         e.category,
         e.loan_bucket || '-',
         String(e.amount),
-        e.description.replace(/"/g, '""'),
+        e.description,
       ])
     }
-    const csv = rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `Laporan_Modal_Ayah_Benangbaju_${TODAY()}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadCsvFile(`Laporan_Modal_Ayah_Benangbaju_${todayWib}.csv`, rows)
     toast.success('CSV Laporan Ayah berhasil diunduh')
   }
 
@@ -640,8 +638,70 @@ export default function KeuanganPage(): React.JSX.Element {
             Belum ada catatan mutasi kas. Mulai catat dari form di atas atau atur saldo awal 3 dompet Anda.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+          <>
+            {/* Mobile Cards */}
+            <div className="space-y-2.5 md:hidden">
+              {filteredEntries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-xl border border-neutral-200 bg-brand-cream/25 p-3 space-y-2 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                          entry.entry_type === 'in'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : entry.entry_type === 'out'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-sky-50 text-sky-700'
+                        }`}
+                      >
+                        {entry.category}
+                      </span>
+                      {entry.loan_bucket && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-gold/60 text-brand-plum">
+                          Modal: {entry.loan_bucket}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEntry(entry.id)}
+                      className="text-neutral-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                      title="Hapus transaksi"
+                    >
+                      <HandDrawnIcon name="trash" size={14} />
+                    </button>
+                  </div>
+                  <p className="text-neutral-800 font-medium leading-snug">{entry.description}</p>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-neutral-200/70 text-[11px]">
+                    <span className="text-neutral-500">
+                      {entry.entry_date} • <strong className="text-brand-plum">{entry.wallet_name}</strong>
+                      {entry.entry_type === 'transfer' && entry.target_wallet_name
+                        ? ` → ${entry.target_wallet_name}`
+                        : ''}
+                    </span>
+                    <span
+                      className={`font-bold whitespace-nowrap ${
+                        entry.entry_type === 'in'
+                          ? 'text-emerald-700'
+                          : entry.entry_type === 'out'
+                            ? 'text-red-600'
+                            : 'text-sky-700'
+                      }`}
+                    >
+                      {entry.entry_type === 'in' ? '+' : entry.entry_type === 'out' ? '-' : ''}
+                      {formatIdr(entry.amount)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-neutral-200 text-[10px] uppercase tracking-wider text-neutral-500">
                   <th className="py-2.5 pr-3">Tanggal</th>
@@ -709,6 +769,7 @@ export default function KeuanganPage(): React.JSX.Element {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
     </div>

@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react'
 import { SmartLink as Link, SmartImage as Image } from '@/shared/components'
-import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { Button, Input, Card } from '@/shared/components'
@@ -28,7 +27,6 @@ export default function RegisterPage(): React.JSX.Element {
 function RegisterContent({ hasGoogleAuth }: { hasGoogleAuth: boolean }): React.JSX.Element {
   const market = useMarket()
   const isMY = market === 'MY'
-  const router = useRouter()
   const supabase = createBrowserClient()
 
   const [name, setName] = useState('')

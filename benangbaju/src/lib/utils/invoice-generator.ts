@@ -352,7 +352,6 @@ export function generateCommercialInvoiceHtml(
       const lineTotalMyr =
         item.total_myr != null ? Number(item.total_myr) : Number((unitMyr * qty).toFixed(2))
 
-      const unitIdr = item.price
       const lineTotalIdr = item.subtotal
 
       totalDeclaredMyr += lineTotalMyr

@@ -3,6 +3,7 @@ import {
   getPnlDashboardAction,
   upsertChannelMonthlyPnlAction,
   upsertMonthlyAdsOpexAction,
+  syncCashflowOpexToPnlAction,
   importMetaCsvMonthsAction,
   updateDmMonthlyActualsAction,
   createReturnLossLogAction,
@@ -37,6 +38,16 @@ export function useUpsertMonthlyAdsOpex() {
   })
 }
 
+export function useSyncCashflowOpexToPnl() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: syncCashflowOpexToPnlAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+    },
+  })
+}
+
 export function useImportMetaCsvMonths() {
   const qc = useQueryClient()
   return useMutation({
@@ -53,6 +64,7 @@ export function useUpdateDmMonthlyActuals() {
     mutationFn: updateDmMonthlyActualsAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
     },
   })
 }
@@ -62,7 +74,9 @@ export function useCreateReturnLossLog() {
   return useMutation({
     mutationFn: createReturnLossLogAction,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -82,7 +96,9 @@ export function useDeleteReturnLossLog() {
   return useMutation({
     mutationFn: deleteReturnLossLogAction,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }

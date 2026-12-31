@@ -1,7 +1,7 @@
 import { LocalCartItem } from './cart.types'
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapDbCartItemToLocal(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   item: any,
   flashPrice?: number,
   flashPriceMyr?: number

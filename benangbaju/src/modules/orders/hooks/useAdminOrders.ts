@@ -39,7 +39,7 @@ export function useAdminUpdateOrderStatus() {
       return res.data!
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['orders', 'dashboard'])
+      invalidateAdminQueries(queryClient, ['orders', 'dashboard', 'erp'])
     },
   })
 }
@@ -59,7 +59,7 @@ export function useAdminUpdateTrackingNumber() {
       return res.data!
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['orders', 'dashboard'])
+      invalidateAdminQueries(queryClient, ['orders', 'dashboard', 'erp'])
     },
   })
 }
@@ -89,7 +89,7 @@ export function useAdminUpdateReturnRequest() {
       return res.data!
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['return-requests', 'orders'])
+      invalidateAdminQueries(queryClient, ['return-requests', 'orders', 'variants', 'dashboard', 'erp'])
     },
   })
 }

@@ -5,15 +5,15 @@ import toast from 'react-hot-toast'
 import { AdminPageHeader } from '@/shared/components/AdminPageHeader'
 import { Button } from '@/shared/components/Button'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { Modal } from '@/shared/components/Modal'
 import {
   useStockOpnameData,
   useFinalizeStockOpname,
   useTransferStockBucket,
 } from '@/modules/erp/hooks'
-import { formatIdr, STOCK_BUCKET_LABELS } from '@/modules/erp/utils'
+import { formatIdr, getTodayWib, STOCK_BUCKET_LABELS } from '@/modules/erp/utils'
 import type { StockBucket } from '@/modules/erp/types'
 
-const TODAY = () => new Date().toISOString().slice(0, 10)
 const BUCKETS: StockBucket[] = ['grade_a', 'reject', 'sample', 'display']
 
 export default function StockOpnamePage(): React.JSX.Element {
@@ -22,7 +22,7 @@ export default function StockOpnamePage(): React.JSX.Element {
   const transferBucket = useTransferStockBucket()
 
   const [search, setSearch] = useState('')
-  const [countedAt, setCountedAt] = useState(TODAY)
+  const [countedAt, setCountedAt] = useState(getTodayWib)
   const [notes, setNotes] = useState('')
   const [onlyChanged, setOnlyChanged] = useState(false)
 
@@ -96,6 +96,7 @@ export default function StockOpnamePage(): React.JSX.Element {
     return computedRows.reduce(
       (acc, r) => ({
         gradeAQty: acc.gradeAQty + r.physical,
+        myQty: acc.myQty + (r.stock_my || 0),
         rejectQty: acc.rejectQty + r.physicalReject,
         sampleQty: acc.sampleQty + r.physicalSample,
         displayQty: acc.displayQty + r.physicalDisplay,
@@ -105,6 +106,7 @@ export default function StockOpnamePage(): React.JSX.Element {
       }),
       {
         gradeAQty: 0,
+        myQty: 0,
         rejectQty: 0,
         sampleQty: 0,
         displayQty: 0,
@@ -239,7 +241,10 @@ export default function StockOpnamePage(): React.JSX.Element {
           <p className="text-lg font-heading font-bold text-brand-plum mt-1">
             {totals.gradeAQty.toLocaleString('id-ID')} pcs
           </p>
-          <p className="text-[11px] text-neutral-500">{computedRows.length} varian • Tampil di Web</p>
+          <p className="text-[11px] text-neutral-500">
+            {computedRows.length} varian • Tampil di Web ID
+            {totals.myQty > 0 ? ` (Stok MY: ${totals.myQty} pcs)` : ''}
+          </p>
         </div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4">
           <p className="text-[10px] uppercase tracking-wider text-neutral-500">Selisih Grade A</p>
@@ -331,6 +336,7 @@ export default function StockOpnamePage(): React.JSX.Element {
                   <p className="text-xs font-semibold text-brand-plum mt-1">{r.product_name}</p>
                   <p className="text-[11px] text-neutral-500">
                     {r.variant_name} • Sistem Grade A: {r.stock}
+                    {r.stock_my > 0 ? ` • MY: ${r.stock_my}` : ''}
                   </p>
                 </div>
                 <span
@@ -422,7 +428,14 @@ export default function StockOpnamePage(): React.JSX.Element {
                     <span className="font-mono text-[11px] font-semibold text-brand-plum">{r.sku}</span>
                     <p className="text-neutral-700">{r.product_name}</p>
                   </td>
-                  <td className="py-2.5 pr-3 text-neutral-600">{r.variant_name}</td>
+                  <td className="py-2.5 pr-3 text-neutral-600">
+                    {r.variant_name}
+                    {r.stock_my > 0 && (
+                      <span className="ml-1.5 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-blue-soft text-brand-blue-text">
+                        MY: {r.stock_my}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2.5 pr-2 text-right text-neutral-600">{r.stock}</td>
                   <td className="py-2.5 pr-2">
                     <input
@@ -521,113 +534,102 @@ export default function StockOpnamePage(): React.JSX.Element {
       </section>
 
       {/* MODAL PINDAH EMBER STOK */}
-      {showTransferModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 md:p-6 shadow-xl space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-base font-heading font-semibold text-brand-plum">
-                  Pindah Ember Stok
-                </h3>
-                <p className="text-xs text-neutral-500">
-                  cth: Grade A → Display (buat bazar/live), Display → Grade A (pulang event), atau Grade A → Reject (kena noda).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowTransferModal(false)}
-                className="text-neutral-400 hover:text-brand-plum p-1 cursor-pointer"
+      <Modal
+        isOpen={showTransferModal}
+        onClose={() => setShowTransferModal(false)}
+        title="Pindah Ember Stok"
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-neutral-500">
+            cth: Grade A → Display (buat bazar/live), Display → Grade A (pulang event), atau Grade A → Reject (kena noda).
+          </p>
+
+          <form onSubmit={handleTransferSubmit} className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                Pilih Varian (SKU + Warna + Ukuran)
+              </label>
+              <select
+                required
+                value={tfVariantId}
+                onChange={(e) => setTfVariantId(e.target.value)}
+                className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
               >
-                <HandDrawnIcon name="close" size={18} />
-              </button>
+                <option value="">-- Pilih Varian --</option>
+                {variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    [{v.sku}] {v.product_name} ({v.variant_name}) — A:{v.stock} | R:{v.stock_reject} | S:{v.stock_sample} | D:{v.stock_display}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <form onSubmit={handleTransferSubmit} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-                  Pilih Varian (SKU + Warna + Ukuran)
-                </label>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Dari Ember</label>
                 <select
-                  required
-                  value={tfVariantId}
-                  onChange={(e) => setTfVariantId(e.target.value)}
-                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+                  value={tfFrom}
+                  onChange={(e) => setTfFrom(e.target.value as StockBucket)}
+                  className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs bg-white"
                 >
-                  <option value="">-- Pilih Varian --</option>
-                  {variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      [{v.sku}] {v.product_name} ({v.variant_name}) — A:{v.stock} | R:{v.stock_reject} | S:{v.stock_sample} | D:{v.stock_display}
+                  {BUCKETS.map((b) => (
+                    <option key={b} value={b}>
+                      {STOCK_BUCKET_LABELS[b]}
                     </option>
                   ))}
                 </select>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Dari Ember</label>
-                  <select
-                    value={tfFrom}
-                    onChange={(e) => setTfFrom(e.target.value as StockBucket)}
-                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs bg-white"
-                  >
-                    {BUCKETS.map((b) => (
-                      <option key={b} value={b}>
-                        {STOCK_BUCKET_LABELS[b]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Ke Ember</label>
-                  <select
-                    value={tfTo}
-                    onChange={(e) => setTfTo(e.target.value as StockBucket)}
-                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs bg-white"
-                  >
-                    {BUCKETS.map((b) => (
-                      <option key={b} value={b}>
-                        {STOCK_BUCKET_LABELS[b]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               <div>
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Jumlah (Pcs)</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={tfQty}
-                  onChange={(e) => setTfQty(e.target.value)}
-                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
-                />
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Ke Ember</label>
+                <select
+                  value={tfTo}
+                  onChange={(e) => setTfTo(e.target.value as StockBucket)}
+                  className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs bg-white"
+                >
+                  {BUCKETS.map((b) => (
+                    <option key={b} value={b}>
+                      {STOCK_BUCKET_LABELS[b]}
+                    </option>
+                  ))}
+                </select>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Keterangan</label>
-                <input
-                  type="text"
-                  value={tfNotes}
-                  onChange={(e) => setTfNotes(e.target.value)}
-                  placeholder="cth: Bawa ke bazar PVJ / Noda lipstik saat fitting"
-                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
-                />
-              </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Jumlah (Pcs)</label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={tfQty}
+                onChange={(e) => setTfQty(e.target.value)}
+                className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
+              />
+            </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowTransferModal(false)}>
-                  Batal
-                </Button>
-                <Button type="submit" variant="cta" size="sm" isLoading={transferBucket.isPending}>
-                  Pindahkan Stok
-                </Button>
-              </div>
-            </form>
-          </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Keterangan</label>
+              <input
+                type="text"
+                value={tfNotes}
+                onChange={(e) => setTfNotes(e.target.value)}
+                placeholder="cth: Bawa ke bazar PVJ / Noda lipstik saat fitting"
+                className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setShowTransferModal(false)}>
+                Batal
+              </Button>
+              <Button type="submit" variant="cta" size="sm" isLoading={transferBucket.isPending}>
+                Pindahkan Stok
+              </Button>
+            </div>
+          </form>
         </div>
-      )}
+      </Modal>
     </div>
   )
 }

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from 'react'
 import { SmartLink as Link, SmartImage as Image } from '@/shared/components'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { Button, Input, Card, AuthLoading } from '@/shared/components'
@@ -14,7 +14,6 @@ import { GoogleOAuthProvider, GoogleLogin, CredentialResponse } from '@react-oau
 function LoginContent({ hasGoogleAuth }: { hasGoogleAuth: boolean }) {
   const market = useMarket()
   const isMY = market === 'MY'
-  const router = useRouter()
   const searchParams = useSearchParams()
   const supabase = createBrowserClient()
 

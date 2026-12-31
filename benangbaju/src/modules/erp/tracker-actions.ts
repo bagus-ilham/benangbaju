@@ -1,8 +1,8 @@
 'use server'
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
+import { getErpDb, wrapErpDbError } from './server-db'
 import {
   type CalendarEventItem,
   type TrackerCadence,
@@ -11,26 +11,6 @@ import {
 } from './tracker-utils'
 import type { DmMonthlyTarget } from './types'
 import type { DailyAdsLog } from './ads-utils'
-
-function getErpDb(): SupabaseClient {
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    throw new Error('Konfigurasi Supabase belum lengkap')
-  }
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  )
-}
-
-function wrapDbError(error: { message?: string; code?: string } | null, fallback: string): never {
-  if (error?.code === '42P01' || error?.message?.includes('does not exist')) {
-    throw new Error(
-      'Tabel Tracker / Kalender belum ada di database. Jalankan migrasi Supabase terbaru terlebih dahulu.'
-    )
-  }
-  throw new Error(error?.message || fallback)
-}
 
 export interface TrackerBoardData {
   calendarMonthYm: string
@@ -108,8 +88,8 @@ export async function getWorkTrackerBoardAction(params: {
         .order('log_date', { ascending: false }),
     ])
 
-  if (tplRes.error) wrapDbError(tplRes.error, 'Gagal memuat daftar tugas tracker')
-  if (logRes.error) wrapDbError(logRes.error, 'Gagal memuat log progres tracker')
+  if (tplRes.error) wrapErpDbError(tplRes.error, 'Gagal memuat daftar tugas tracker')
+  if (logRes.error) wrapErpDbError(logRes.error, 'Gagal memuat log progres tracker')
 
   const templates: WorkTrackerTemplate[] = (tplRes.data || []).map((t) => ({
     ...t,
@@ -259,7 +239,32 @@ export async function upsertWorkTrackerLogAction(
     },
     { onConflict: 'template_id,period_key' }
   )
-  if (error) wrapDbError(error, 'Gagal menyimpan progres tugas')
+  if (error) wrapErpDbError(error, 'Gagal menyimpan progres tugas')
+
+  // Auto-sync monthly DM routine steppers into dm_monthly_targets (/admin/laba-rugi Tab 3)!
+  if (/^\d{4}-\d{2}$/.test(parsed.period_key)) {
+    const { data: tpl } = await db
+      .from('work_tracker_templates')
+      .select('code')
+      .eq('id', parsed.template_id)
+      .maybeSingle()
+    const code = tpl?.code
+    if (code === 'M-KONTEN-VID' || code === 'M-LIVE-HOURS' || code === 'M-AFF-LIVE') {
+      const col =
+        code === 'M-KONTEN-VID'
+          ? 'actual_video_count'
+          : code === 'M-LIVE-HOURS'
+            ? 'actual_live_hours'
+            : 'actual_affiliates_active'
+      await db
+        .from('dm_monthly_targets')
+        .update({
+          [col]: Math.round(parsed.actual_value),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('period_ym', parsed.period_key)
+    }
+  }
 }
 
 const createTemplateSchema = z.object({
@@ -305,7 +310,7 @@ export async function createWorkTrackerTemplateAction(
     })
     .select('id')
     .single()
-  if (error) wrapDbError(error, 'Gagal menambahkan tugas baru')
+  if (error) wrapErpDbError(error, 'Gagal menambahkan tugas baru')
   return data
 }
 
@@ -316,7 +321,7 @@ export async function archiveWorkTrackerTemplateAction(templateId: string): Prom
     .from('work_tracker_templates')
     .update({ is_active: false, updated_at: new Date().toISOString() })
     .eq('id', templateId)
-  if (error) wrapDbError(error, 'Gagal mengarsipkan tugas')
+  if (error) wrapErpDbError(error, 'Gagal mengarsipkan tugas')
 }
 
 const updateTemplateSchema = createTemplateSchema.extend({
@@ -343,7 +348,7 @@ export async function updateWorkTrackerTemplateAction(
       updated_at: new Date().toISOString(),
     })
     .eq('id', parsed.id)
-  if (error) wrapDbError(error, 'Gagal memperbarui tugas rutin')
+  if (error) wrapErpDbError(error, 'Gagal memperbarui tugas rutin')
 }
 
 // ============================================================================
@@ -389,7 +394,7 @@ export async function createCalendarEventAction(
     })
     .select('id')
     .single()
-  if (error) wrapDbError(error, 'Gagal menambahkan jadwal ke kalender')
+  if (error) wrapErpDbError(error, 'Gagal menambahkan jadwal ke kalender')
   return data
 }
 
@@ -407,14 +412,14 @@ export async function toggleCalendarEventDoneAction(
       updated_at: new Date().toISOString(),
     })
     .eq('id', eventId)
-  if (error) wrapDbError(error, 'Gagal memperbarui status jadwal')
+  if (error) wrapErpDbError(error, 'Gagal memperbarui status jadwal')
 }
 
 export async function deleteCalendarEventAction(eventId: string): Promise<void> {
   await requireAdmin()
   const db = getErpDb()
   const { error } = await db.from('calendar_events').delete().eq('id', eventId)
-  if (error) wrapDbError(error, 'Gagal menghapus jadwal')
+  if (error) wrapErpDbError(error, 'Gagal menghapus jadwal')
 }
 
 const updateCalendarEventSchema = createCalendarEventSchema.extend({
@@ -439,7 +444,7 @@ export async function updateCalendarEventAction(
       updated_at: new Date().toISOString(),
     })
     .eq('id', parsed.id)
-  if (error) wrapDbError(error, 'Gagal memperbarui jadwal kalender')
+  if (error) wrapErpDbError(error, 'Gagal memperbarui jadwal kalender')
 }
 
 // ============================================================================
@@ -478,14 +483,14 @@ export async function upsertDailyAdsLogAction(
     },
     { onConflict: 'log_date,channel' }
   )
-  if (error) wrapDbError(error, 'Gagal menyimpan log iklan harian')
+  if (error) wrapErpDbError(error, 'Gagal menyimpan log iklan harian')
 }
 
 export async function deleteDailyAdsLogAction(id: string): Promise<void> {
   await requireAdmin()
   const db = getErpDb()
   const { error } = await db.from('daily_ads_logs').delete().eq('id', id)
-  if (error) wrapDbError(error, 'Gagal menghapus log iklan')
+  if (error) wrapErpDbError(error, 'Gagal menghapus log iklan')
 }
 
 export async function syncMonthAdsLogsToPnlAction(
@@ -498,7 +503,7 @@ export async function syncMonthAdsLogsToPnlAction(
     .from('daily_ads_logs')
     .select('channel, spend_amount')
     .eq('period_ym', periodYm)
-  if (error) wrapDbError(error, 'Gagal membaca log iklan bulanan')
+  if (error) wrapErpDbError(error, 'Gagal membaca log iklan bulanan')
 
   let shopee = 0
   let tiktok = 0
@@ -540,7 +545,7 @@ export async function syncMonthAdsLogsToPnlAction(
     },
     { onConflict: 'period_ym' }
   )
-  if (uErr) wrapDbError(uErr, 'Gagal sinkronisasi spend iklan ke P&L')
+  if (uErr) wrapErpDbError(uErr, 'Gagal sinkronisasi spend iklan ke P&L')
 
   return { shopee, tiktok, metaCpas, metaWeb }
 }

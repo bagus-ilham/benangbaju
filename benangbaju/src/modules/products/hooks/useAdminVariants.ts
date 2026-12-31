@@ -56,7 +56,7 @@ export function useAdminUpdateVariant(): UseMutationResult<
       await adminUpdateVariantAction(variantId, data)
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['variants', 'products', 'dashboard'], ['products', 'homepage-data'])
+      invalidateAdminQueries(queryClient, ['variants', 'products', 'dashboard', 'erp'], ['products', 'homepage-data'])
       queryClient.invalidateQueries({ queryKey: ['admin', 'variants'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },
@@ -75,7 +75,7 @@ export function useAdminBatchUpdateVariants(): UseMutationResult<
       await adminBatchUpdateVariantsAction(updates)
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['variants', 'products', 'dashboard'], ['products', 'homepage-data'])
+      invalidateAdminQueries(queryClient, ['variants', 'products', 'dashboard', 'erp'], ['products', 'homepage-data'])
       queryClient.invalidateQueries({ queryKey: ['admin', 'variants'] })
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },

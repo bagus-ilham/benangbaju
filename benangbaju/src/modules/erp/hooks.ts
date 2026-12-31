@@ -100,6 +100,7 @@ export function useReceiveProductionBatch() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -118,6 +119,7 @@ export function useFinalizeStockOpname() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -129,6 +131,7 @@ export function useTransferStockBucket() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }
@@ -168,6 +171,7 @@ export function useCreateOfflineSale() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
     },
   })
 }

@@ -299,6 +299,85 @@ export class AdminOrderService {
         `Updated return request status to ${params.status}`
       )
 
+      if (params.status === 'completed') {
+        try {
+          const { createAdminClient } = await import('@/lib/supabase/admin')
+          const { getTodayWib, getCurrentMonthWib } = await import('@/modules/erp/utils')
+          const { revalidateStorefrontStockCache } = await import('@/modules/erp/server-db')
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const adminDb = createAdminClient() as any
+
+          const { data: reqRow } = await adminDb
+            .from('return_requests')
+            .select(
+              `
+              id, reason, admin_notes,
+              orders (order_number, order_shipping (tracking_number)),
+              return_items (quantity, reason, order_items (product_name, variant_name, sku, variant_id))
+            `
+            )
+            .eq('id', requestId)
+            .maybeSingle()
+
+          if (reqRow) {
+            const ord = Array.isArray(reqRow.orders) ? reqRow.orders[0] : reqRow.orders
+            const orderNumber = ord?.order_number ? String(ord.order_number) : null
+            const shipRaw = ord?.order_shipping
+            const ship = Array.isArray(shipRaw) ? shipRaw[0] : shipRaw
+            const trackingNumber = ship?.tracking_number ? String(ship.tracking_number) : null
+
+            let alreadyLogged = false
+            if (orderNumber) {
+              const { data: existing } = await adminDb
+                .from('return_loss_logs')
+                .select('id')
+                .eq('channel', 'website')
+                .eq('order_number', orderNumber)
+                .limit(1)
+              alreadyLogged = Boolean(existing && existing.length > 0)
+            }
+
+            if (!alreadyLogged) {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const rItems: any[] = Array.isArray(reqRow.return_items) ? reqRow.return_items : []
+              const totalQty = Math.max(
+                1,
+                rItems.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)
+              )
+              const firstOi = rItems[0]?.order_items
+                ? Array.isArray(rItems[0].order_items)
+                  ? rItems[0].order_items[0]
+                  : rItems[0].order_items
+                : null
+              const productName = firstOi?.product_name
+                ? `${firstOi.product_name}${firstOi.variant_name ? ` (${firstOi.variant_name})` : ''}${rItems.length > 1 ? ` +${rItems.length - 1} item` : ''}`
+                : `Retur Website ${orderNumber || requestId.slice(0, 8)}`
+
+              await adminDb.from('return_loss_logs').insert({
+                log_date: getTodayWib(),
+                period_ym: getCurrentMonthWib(),
+                channel: 'website',
+                loss_type: 'good_restock',
+                variant_id: firstOi?.variant_id || null,
+                restock_bucket: 'none',
+                order_number: orderNumber,
+                tracking_number: trackingNumber,
+                sku: firstOi?.sku || null,
+                product_name: productName,
+                qty: totalQty,
+                hpp_loss: 0,
+                claim_status: 'reimbursed',
+                reimbursed_amount: 0,
+                notes: `Auto-sync Retur Website selesai${reqRow.reason ? ` (${reqRow.reason})` : ''}`,
+              })
+            }
+          }
+          revalidateStorefrontStockCache()
+        } catch (syncErr) {
+          safeLogError('Non-blocking ERP return sync error:', syncErr)
+        }
+      }
+
       return ok(null)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {

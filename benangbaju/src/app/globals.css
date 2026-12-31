@@ -67,6 +67,14 @@ select {
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 input:focus,
 textarea:focus,
 select:focus {

@@ -1,9 +1,9 @@
 'use server'
 
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import { DEFAULT_AVG_HPP } from './parsers'
+import { getErpDb, revalidateStorefrontStockCache, wrapErpDbError } from './server-db'
 import type {
   ConsolidatedMonthlyPnl,
   DmMonthlyTarget,
@@ -14,27 +14,8 @@ import type {
   YearlyPnlSummary,
 } from './types'
 
-function getErpDb(): SupabaseClient {
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    throw new Error('Konfigurasi Supabase belum lengkap')
-  }
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  )
-}
-
-function wrapDbError(error: { message?: string; code?: string } | null, fallback: string): never {
-  if (error?.code === '42P01' || error?.message?.includes('does not exist')) {
-    throw new Error(
-      'Tabel Fase 2 P&L belum ada di database. Jalankan migrasi Supabase (20261227202000_erp_phase2_pnl_kpi_returns.sql) terlebih dahulu.'
-    )
-  }
-  throw new Error(error?.message || fallback)
-}
-
-const PAID_WEB_STATUSES = ['paid', 'processing', 'shipped', 'delivered', 'completed']
+// Official paid/active website order statuses in Benangbaju orders schema
+const PAID_WEB_STATUSES = ['processing', 'shipped', 'completed']
 
 export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
   await requireAdmin()
@@ -52,19 +33,23 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       .limit(200),
     db
       .from('orders')
-      .select('id, subtotal, discount_amount, payment_fee, status, created_at')
+      .select(
+        'id, subtotal, discount_amount, payment_fee, status, created_at, order_items(quantity, product_variants(hpp_cost))'
+      )
       .gte('created_at', '2027-01-01T00:00:00Z')
       .in('status', PAID_WEB_STATUSES),
     db
       .from('offline_sales')
-      .select('sale_date, channel, gross_amount, discount_amount, sharing_fee_amount, qris_fee_amount, net_amount, total_hpp')
+      .select(
+        'sale_date, channel, gross_amount, discount_amount, sharing_fee_amount, qris_fee_amount, net_amount, total_hpp, offline_sale_items(qty)'
+      )
       .gte('sale_date', '2027-01-01'),
   ])
 
-  if (pnlRes.error) wrapDbError(pnlRes.error, 'Gagal memuat data P&L bulanan')
-  if (adsRes.error) wrapDbError(adsRes.error, 'Gagal memuat data iklan & opex')
-  if (dmRes.error) wrapDbError(dmRes.error, 'Gagal memuat target KPI DM 2027')
-  if (retRes.error) wrapDbError(retRes.error, 'Gagal memuat log retur & hilang')
+  if (pnlRes.error) wrapErpDbError(pnlRes.error, 'Gagal memuat data P&L bulanan')
+  if (adsRes.error) wrapErpDbError(adsRes.error, 'Gagal memuat data iklan & opex')
+  if (dmRes.error) wrapErpDbError(dmRes.error, 'Gagal memuat target KPI DM 2027')
+  if (retRes.error) wrapErpDbError(retRes.error, 'Gagal memuat log retur & hilang')
 
   const channelRecords: MonthlyPnlChannelRecord[] = (pnlRes.data || []).map((r) => ({
     ...r,
@@ -104,31 +89,46 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     reimbursed_amount: Number(l.reimbursed_amount || 0),
   }))
 
-  // Aggregate live 2027 Website Orders automatically from DB
-  const liveWebByMonth = new Map<
-    string,
-    { qty: number; gross: number; fee: number; net: number; hpp: number }
-  >()
+  // Accurate 2027 Website Orders aggregation using actual order_items quantities & variant HPP!
+  type LiveBucket = { qty: number; gross: number; fee: number; net: number; hpp: number }
+  const liveWebByMonth = new Map<string, LiveBucket>()
   for (const o of webOrdersRes.data || []) {
     const ym = String(o.created_at || '').slice(0, 7)
     if (!ym) continue
     const gross = Math.max(0, Number(o.subtotal || 0) - Number(o.discount_amount || 0))
     const fee = Math.max(0, Number(o.payment_fee || 0))
     const net = Math.max(0, gross - fee)
+
+    const itemsArr = Array.isArray(o.order_items) ? o.order_items : []
+    let orderQty = 0
+    let orderHpp = 0
+    for (const oi of itemsArr) {
+      const q = Math.max(1, Number((oi as { quantity?: number }).quantity || 1))
+      const pvRaw = (oi as { product_variants?: unknown }).product_variants
+      const pv = Array.isArray(pvRaw) ? pvRaw[0] : pvRaw
+      const unitHpp = Number((pv as { hpp_cost?: number } | null)?.hpp_cost ?? DEFAULT_AVG_HPP)
+      orderQty += q
+      orderHpp += q * unitHpp
+    }
+    if (orderQty === 0) {
+      orderQty = 1
+      orderHpp = DEFAULT_AVG_HPP
+    }
+
     const cur = liveWebByMonth.get(ym) || { qty: 0, gross: 0, fee: 0, net: 0, hpp: 0 }
-    cur.qty += 1
+    cur.qty += orderQty
     cur.gross += gross
     cur.fee += fee
     cur.net += net
-    cur.hpp += DEFAULT_AVG_HPP
+    cur.hpp += orderHpp
     liveWebByMonth.set(ym, cur)
   }
 
-  // Aggregate live 2027 Offline & Event Sales automatically from DB
-  const liveOfflineByMonth = new Map<
-    string,
-    { qty: number; gross: number; fee: number; net: number; hpp: number }
-  >()
+  // Separate pure offline sales from manual Shopee/TikTok stock-deduction sales to prevent double-counting!
+  const liveOfflineByMonth = new Map<string, LiveBucket>()
+  const liveShopeeManualByMonth = new Map<string, LiveBucket>()
+  const liveTiktokManualByMonth = new Map<string, LiveBucket>()
+
   for (const s of offlineSalesRes.data || []) {
     if (s.channel === 'sample') continue
     const ym = String(s.sale_date || '').slice(0, 7)
@@ -137,16 +137,26 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     const fee = Number(s.sharing_fee_amount || 0) + Number(s.qris_fee_amount || 0)
     const net = Number(s.net_amount || 0)
     const hpp = Number(s.total_hpp || 0)
-    const cur = liveOfflineByMonth.get(ym) || { qty: 0, gross: 0, fee: 0, net: 0, hpp: 0 }
-    cur.qty += 1
+    const sItems = Array.isArray(s.offline_sale_items) ? s.offline_sale_items : []
+    const itemQty =
+      sItems.reduce((acc, si) => acc + Number((si as { qty?: number }).qty || 0), 0) || 1
+
+    const targetMap =
+      s.channel === 'shopee_manual'
+        ? liveShopeeManualByMonth
+        : s.channel === 'tiktok_manual'
+          ? liveTiktokManualByMonth
+          : liveOfflineByMonth
+
+    const cur = targetMap.get(ym) || { qty: 0, gross: 0, fee: 0, net: 0, hpp: 0 }
+    cur.qty += itemQty
     cur.gross += gross
     cur.fee += fee
     cur.net += net
     cur.hpp += hpp
-    liveOfflineByMonth.set(ym, cur)
+    targetMap.set(ym, cur)
   }
 
-  // Aggregate shrinkage from return_loss_logs per period_ym (unreimbursed net loss; good_restock = 0)
   const logShrinkageByMonth = new Map<string, number>()
   for (const log of returnLogs) {
     if (log.loss_type === 'good_restock') continue
@@ -157,12 +167,13 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     logShrinkageByMonth.set(log.period_ym, (logShrinkageByMonth.get(log.period_ym) || 0) + netLoss)
   }
 
-  // Collect all unique period_ym across 2025-2027 (always include 2027-01..2027-12)
   const periodSet = new Set<string>()
   for (const r of channelRecords) periodSet.add(r.period_ym)
   for (const k of adsMap.keys()) periodSet.add(k)
   for (const k of liveWebByMonth.keys()) periodSet.add(k)
   for (const k of liveOfflineByMonth.keys()) periodSet.add(k)
+  for (const k of liveShopeeManualByMonth.keys()) periodSet.add(k)
+  for (const k of liveTiktokManualByMonth.keys()) periodSet.add(k)
   for (let m = 1; m <= 12; m++) {
     periodSet.add(`2027-${String(m).padStart(2, '0')}`)
   }
@@ -175,6 +186,8 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     const month = Number(mStr)
 
     const recs = channelRecords.filter((r) => r.period_ym === ym)
+    const hasExplicitShopee = recs.some((r) => r.channel === 'shopee')
+    const hasExplicitTiktok = recs.some((r) => r.channel === 'tiktok')
     const hasExplicitWeb = recs.some((r) => r.channel === 'website')
     const hasExplicitOffline = recs.some((r) => r.channel === 'offline')
     const isHistoricalOnly = recs.some((r) => r.channel === 'historical_combined')
@@ -201,27 +214,51 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       if (r.channel === 'offline') channels.offline += r.gross_revenue
     }
 
-    // Auto-pull live 2027 Website & Offline sales if not manually overridden
-    if (!isHistoricalOnly && !hasExplicitWeb) {
-      const lw = liveWebByMonth.get(ym)
-      if (lw) {
-        qty_sold += lw.qty
-        gross_revenue += lw.gross
-        marketplace_fee += lw.fee
-        net_payout += lw.net
-        hpp_total += lw.hpp
-        channels.website += lw.gross
+    if (!isHistoricalOnly) {
+      if (!hasExplicitWeb) {
+        const lw = liveWebByMonth.get(ym)
+        if (lw) {
+          qty_sold += lw.qty
+          gross_revenue += lw.gross
+          marketplace_fee += lw.fee
+          net_payout += lw.net
+          hpp_total += lw.hpp
+          channels.website += lw.gross
+        }
       }
-    }
-    if (!isHistoricalOnly && !hasExplicitOffline) {
-      const lo = liveOfflineByMonth.get(ym)
-      if (lo) {
-        qty_sold += lo.qty
-        gross_revenue += lo.gross
-        marketplace_fee += lo.fee
-        net_payout += lo.net
-        hpp_total += lo.hpp
-        channels.offline += lo.gross
+      if (!hasExplicitOffline) {
+        const lo = liveOfflineByMonth.get(ym)
+        if (lo) {
+          qty_sold += lo.qty
+          gross_revenue += lo.gross
+          marketplace_fee += lo.fee
+          net_payout += lo.net
+          hpp_total += lo.hpp
+          channels.offline += lo.gross
+        }
+      }
+      // Only include manual Shopee/TikTok sales BEFORE official monthly Excel is uploaded!
+      if (!hasExplicitShopee) {
+        const ls = liveShopeeManualByMonth.get(ym)
+        if (ls) {
+          qty_sold += ls.qty
+          gross_revenue += ls.gross
+          marketplace_fee += ls.fee
+          net_payout += ls.net
+          hpp_total += ls.hpp
+          channels.shopee += ls.gross
+        }
+      }
+      if (!hasExplicitTiktok) {
+        const lt = liveTiktokManualByMonth.get(ym)
+        if (lt) {
+          qty_sold += lt.qty
+          gross_revenue += lt.gross
+          marketplace_fee += lt.fee
+          net_payout += lt.net
+          hpp_total += lt.hpp
+          channels.tiktok += lt.gross
+        }
       }
     }
 
@@ -246,8 +283,10 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       : 0
 
     const product_profit = net_payout - hpp_total
-    const take_rate_pct = gross_revenue > 0 ? Number(((marketplace_fee / gross_revenue) * 100).toFixed(1)) : 0
-    const product_margin_pct = net_payout > 0 ? Number(((product_profit / net_payout) * 100).toFixed(1)) : 0
+    const take_rate_pct =
+      gross_revenue > 0 ? Number(((marketplace_fee / gross_revenue) * 100).toFixed(1)) : 0
+    const product_margin_pct =
+      net_payout > 0 ? Number(((product_profit / net_payout) * 100).toFixed(1)) : 0
     const blended_roas = total_ads > 0 ? Number((gross_revenue / total_ads).toFixed(1)) : 0
     const net_profit_before_shrinkage = product_profit - total_ads - total_opex
     const shrinkage_loss = (ads?.shrinkage_override || 0) + (logShrinkageByMonth.get(ym) || 0)
@@ -277,7 +316,6 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     }
   })
 
-  // Roll up yearly summaries (2025, 2026, 2027)
   const years = [2025, 2026, 2027]
   const yearlySummaries: YearlyPnlSummary[] = years.map((yr) => {
     const rows = monthlyRows.filter((r) => r.year === yr)
@@ -298,11 +336,13 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       qty_refund,
       gross_revenue,
       marketplace_fee,
-      take_rate_pct: gross_revenue > 0 ? Number(((marketplace_fee / gross_revenue) * 100).toFixed(1)) : 0,
+      take_rate_pct:
+        gross_revenue > 0 ? Number(((marketplace_fee / gross_revenue) * 100).toFixed(1)) : 0,
       net_payout,
       hpp_total,
       product_profit,
-      product_margin_pct: net_payout > 0 ? Number(((product_profit / net_payout) * 100).toFixed(1)) : 0,
+      product_margin_pct:
+        net_payout > 0 ? Number(((product_profit / net_payout) * 100).toFixed(1)) : 0,
       total_ads,
       blended_roas: total_ads > 0 ? Number((gross_revenue / total_ads).toFixed(1)) : 0,
       total_opex,
@@ -379,19 +419,13 @@ export async function upsertChannelMonthlyPnlAction(
     },
     { onConflict: 'period_ym,channel' }
   )
-  if (error) wrapDbError(error, 'Gagal menyimpan data P&L channel')
+  if (error) wrapErpDbError(error, 'Gagal menyimpan data P&L channel')
 
-  // If TikTok import includes GMV Max Ads, automatically sync it to monthly_ads_opex!
   if (parsed.channel === 'tiktok' && parsed.tiktok_gmv_ads !== undefined) {
-    await db.from('monthly_ads_opex').upsert(
-      {
-        period_ym: parsed.period_ym,
-        tiktok_gmv_ads: Math.round(parsed.tiktok_gmv_ads),
-        updated_by: user.id,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'period_ym' }
-    )
+    await upsertMonthlyAdsOpexAction({
+      period_ym: parsed.period_ym,
+      tiktok_gmv_ads: Math.round(parsed.tiktok_gmv_ads),
+    })
   }
 
   return { period_ym: parsed.period_ym, channel: parsed.channel }
@@ -422,7 +456,6 @@ export async function upsertMonthlyAdsOpexAction(
   const parsed = upsertAdsOpexSchema.parse(input)
   const db = getErpDb()
 
-  // Merge with existing row so partial imports (like Meta CSV) don't wipe other fields
   const { data: existing } = await db
     .from('monthly_ads_opex')
     .select('*')
@@ -432,10 +465,14 @@ export async function upsertMonthlyAdsOpexAction(
   const payload = {
     period_ym: parsed.period_ym,
     shopee_ads: Math.round(parsed.shopee_ads ?? Number(existing?.shopee_ads || 0)),
-    meta_ads_regular: Math.round(parsed.meta_ads_regular ?? Number(existing?.meta_ads_regular || 0)),
+    meta_ads_regular: Math.round(
+      parsed.meta_ads_regular ?? Number(existing?.meta_ads_regular || 0)
+    ),
     meta_ads_cpas: Math.round(parsed.meta_ads_cpas ?? Number(existing?.meta_ads_cpas || 0)),
     tiktok_gmv_ads: Math.round(parsed.tiktok_gmv_ads ?? Number(existing?.tiktok_gmv_ads || 0)),
-    kol_external_ads: Math.round(parsed.kol_external_ads ?? Number(existing?.kol_external_ads || 0)),
+    kol_external_ads: Math.round(
+      parsed.kol_external_ads ?? Number(existing?.kol_external_ads || 0)
+    ),
     sample_affiliate_cost: Math.round(
       parsed.sample_affiliate_cost ?? Number(existing?.sample_affiliate_cost || 0)
     ),
@@ -445,7 +482,9 @@ export async function upsertMonthlyAdsOpexAction(
       parsed.utilities_internet ?? Number(existing?.utilities_internet || 0)
     ),
     packaging_extra: Math.round(parsed.packaging_extra ?? Number(existing?.packaging_extra || 0)),
-    content_software: Math.round(parsed.content_software ?? Number(existing?.content_software || 0)),
+    content_software: Math.round(
+      parsed.content_software ?? Number(existing?.content_software || 0)
+    ),
     event_transport: Math.round(parsed.event_transport ?? Number(existing?.event_transport || 0)),
     tax_other: Math.round(parsed.tax_other ?? Number(existing?.tax_other || 0)),
     shrinkage_override: Number(existing?.shrinkage_override || 0),
@@ -457,9 +496,72 @@ export async function upsertMonthlyAdsOpexAction(
   const { error } = await db
     .from('monthly_ads_opex')
     .upsert(payload, { onConflict: 'period_ym' })
-  if (error) wrapDbError(error, 'Gagal menyimpan data iklan & opex')
+  if (error) wrapErpDbError(error, 'Gagal menyimpan data iklan & opex')
 
   return { period_ym: parsed.period_ym }
+}
+
+/**
+ * 1-Click Sync: pulls Opex & Sample outflows recorded in Cashflow (/admin/keuangan)
+ * for a given month YYYY-MM straight into monthly_ads_opex (/admin/laba-rugi)!
+ */
+export async function syncCashflowOpexToPnlAction(periodYm: string): Promise<{
+  salaries_bonus: number
+  utilities_internet: number
+  content_software: number
+  event_transport: number
+  sample_affiliate_cost: number
+}> {
+  await requireAdmin()
+  if (!/^\d{4}-\d{2}$/.test(periodYm)) throw new Error('Format bulan tidak valid')
+  const db = getErpDb()
+
+  const [y, m] = periodYm.split('-').map(Number)
+  const lastDay = new Date(y, m, 0).getDate()
+  const startDate = `${periodYm}-01`
+  const endDate = `${periodYm}-${String(lastDay).padStart(2, '0')}`
+
+  const { data: rows, error } = await db
+    .from('cashflow_entries')
+    .select('category, amount')
+    .eq('entry_type', 'out')
+    .gte('entry_date', startDate)
+    .lte('entry_date', endDate)
+
+  if (error) wrapErpDbError(error, 'Gagal membaca pengeluaran cashflow')
+
+  let salaries_bonus = 0
+  let utilities_internet = 0
+  let content_software = 0
+  let event_transport = 0
+  let sample_affiliate_cost = 0
+
+  for (const r of rows || []) {
+    const amt = Number(r.amount || 0)
+    if (r.category === 'Gaji & Bonus Tim') salaries_bonus += amt
+    else if (r.category === 'Listrik, Air & Internet') utilities_internet += amt
+    else if (r.category === 'Produksi Konten') content_software += amt
+    else if (r.category === 'Sewa Booth Event' || r.category === 'Transport & Operasional Event') {
+      event_transport += amt
+    } else if (r.category === 'Sample Affiliate') sample_affiliate_cost += amt
+  }
+
+  await upsertMonthlyAdsOpexAction({
+    period_ym: periodYm,
+    ...(salaries_bonus > 0 ? { salaries_bonus } : {}),
+    ...(utilities_internet > 0 ? { utilities_internet } : {}),
+    ...(content_software > 0 ? { content_software } : {}),
+    ...(event_transport > 0 ? { event_transport } : {}),
+    ...(sample_affiliate_cost > 0 ? { sample_affiliate_cost } : {}),
+  })
+
+  return {
+    salaries_bonus,
+    utilities_internet,
+    content_software,
+    event_transport,
+    sample_affiliate_cost,
+  }
 }
 
 const batchMetaImportSchema = z.object({
@@ -515,13 +617,19 @@ export async function updateDmMonthlyActualsAction(
       updated_at: new Date().toISOString(),
     })
     .eq('period_ym', parsed.period_ym)
-  if (error) wrapDbError(error, 'Gagal memperbarui pencapaian KPI DM')
+  if (error) wrapErpDbError(error, 'Gagal memperbarui pencapaian KPI DM')
 }
 
 const createReturnLogSchema = z.object({
   log_date: z.string().min(8),
   channel: z.enum(['shopee', 'tiktok', 'website', 'offline']),
-  loss_type: z.enum(['good_restock', 'damaged_return', 'swapped_return', 'lost_in_transit', 'rts_overdue']),
+  loss_type: z.enum([
+    'good_restock',
+    'damaged_return',
+    'swapped_return',
+    'lost_in_transit',
+    'rts_overdue',
+  ]),
   variant_id: z.string().uuid().nullable().optional(),
   order_number: z.string().nullable().optional(),
   tracking_number: z.string().nullable().optional(),
@@ -573,9 +681,8 @@ export async function createReturnLossLogAction(
     })
     .select('id')
     .single()
-  if (error) wrapDbError(error, 'Gagal mencatat log retur / barang hilang')
+  if (error) wrapErpDbError(error, 'Gagal mencatat log retur / barang hilang')
 
-  // Automatically restock Grade A (good_restock) or Reject Grade B (damaged_return) if variant selected
   if (parsed.variant_id && (restockBucket === 'grade_a' || restockBucket === 'reject')) {
     const col = restockBucket === 'grade_a' ? 'stock' : 'stock_reject'
     const { data: vRow } = await db
@@ -598,6 +705,9 @@ export async function createReturnLossLogAction(
       note: `Retur ${parsed.channel.toUpperCase()} (${restockBucket === 'grade_a' ? 'Barang Bagus -> Grade A' : 'Barang Cacat -> Reject B'})${parsed.tracking_number ? ` Resi ${parsed.tracking_number}` : ''}`,
       created_by: user.id,
     })
+    if (restockBucket === 'grade_a') {
+      revalidateStorefrontStockCache()
+    }
   }
 
   return { id: data.id, restock_bucket: restockBucket }
@@ -618,12 +728,53 @@ export async function updateReturnLossStatusAction(input: {
       updated_at: new Date().toISOString(),
     })
     .eq('id', input.id)
-  if (error) wrapDbError(error, 'Gagal memperbarui status klaim')
+  if (error) wrapErpDbError(error, 'Gagal memperbarui status klaim')
 }
 
 export async function deleteReturnLossLogAction(id: string): Promise<void> {
-  await requireAdmin()
+  const { user } = await requireAdmin()
   const db = getErpDb()
+
+  // Reverse any auto-restocked qty before deleting the log!
+  const { data: existing } = await db
+    .from('return_loss_logs')
+    .select('variant_id, restock_bucket, qty, channel, tracking_number')
+    .eq('id', id)
+    .maybeSingle()
+
   const { error } = await db.from('return_loss_logs').delete().eq('id', id)
-  if (error) wrapDbError(error, 'Gagal menghapus log retur')
+  if (error) wrapErpDbError(error, 'Gagal menghapus log retur')
+
+  if (
+    existing?.variant_id &&
+    (existing.restock_bucket === 'grade_a' || existing.restock_bucket === 'reject')
+  ) {
+    const col = existing.restock_bucket === 'grade_a' ? 'stock' : 'stock_reject'
+    const q = Math.max(1, Number(existing.qty || 1))
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock, stock_reject')
+      .eq('id', existing.variant_id)
+      .maybeSingle()
+    if (vRow) {
+      const qtyBefore = Number((vRow as Record<string, unknown>)[col] || 0)
+      const qtyAfter = Math.max(0, qtyBefore - q)
+      await db
+        .from('product_variants')
+        .update({ [col]: qtyAfter })
+        .eq('id', existing.variant_id)
+      await db.from('stock_mutations').insert({
+        variant_id: existing.variant_id,
+        type: 'adjustment',
+        qty: -q,
+        qty_before: qtyBefore,
+        qty_after: qtyAfter,
+        note: `Batal/Hapus Log Retur ${String(existing.channel || '').toUpperCase()} (-${q} pcs dari ${existing.restock_bucket === 'grade_a' ? 'Grade A' : 'Reject B'})`,
+        created_by: user.id,
+      })
+      if (existing.restock_bucket === 'grade_a') {
+        revalidateStorefrontStockCache()
+      }
+    }
+  }
 }

@@ -19,7 +19,7 @@ import {
   type DailyAdsLog,
 } from '@/modules/erp/ads-utils'
 import { formatPeriodLabel, shiftPeriodKey } from '@/modules/erp/tracker-utils'
-import { formatIdr } from '@/modules/erp/utils'
+import { formatIdr, getTodayWib } from '@/modules/erp/utils'
 import type { DmMonthlyTarget } from '@/modules/erp/types'
 
 interface AdsTargetPanelProps {
@@ -45,7 +45,7 @@ export function AdsTargetPanel({
 
   // Quick daily ads log form
   const [logDate, setLogDate] = useState<string>(() => {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = getTodayWib()
     return today.startsWith(monthYm) ? today : `${monthYm}-01`
   })
   const [channel, setChannel] = useState<AdsChannelKey>('shopee_ads')
@@ -263,7 +263,7 @@ export function AdsTargetPanel({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-neutral-200 text-[10px] uppercase tracking-wider text-neutral-500">
-                <th className="py-2.5 pr-3">Channel Iklan</th>
+                <th className="py-2.5 pr-3 sticky left-0 bg-white z-10">Channel Iklan</th>
                 <th className="py-2.5 pr-3 text-right">
                   Budget {horizon === 'daily' ? 'Harian' : horizon === 'weekly' ? 'Mingguan' : 'Bulanan'}
                 </th>
@@ -302,9 +302,9 @@ export function AdsTargetPanel({
                 return (
                   <tr
                     key={ch.channel}
-                    className={ch.rule.postponed ? 'opacity-60 bg-neutral-50/70' : 'hover:bg-neutral-50'}
+                    className={ch.rule.postponed ? 'opacity-60 bg-neutral-50/70' : 'hover:bg-neutral-50 group'}
                   >
-                    <td className="py-3 pr-3">
+                    <td className="py-3 pr-3 sticky left-0 bg-white group-hover:bg-neutral-50 z-10">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${ch.rule.badgeClass}`}

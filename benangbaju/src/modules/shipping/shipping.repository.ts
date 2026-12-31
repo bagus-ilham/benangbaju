@@ -1,9 +1,7 @@
-import { isObject } from '@/lib/utils/validation'
 import { createServerClient } from '@/lib/supabase/server'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { UserAddress, District, ShippingOption, ShippingZone, ShippingRate } from './types'
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export class ShippingRepository {
   async getUserAddresses(userId: string) {
     const supabase = await createServerClient()
@@ -214,9 +212,9 @@ export class ShippingRepository {
 
   async adminCreateShippingRate(rate: Omit<ShippingRate, 'id'>) {
     const supabase = await createServerClient()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await supabase
       .from('shipping_rates')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .insert([rate as any])
       .select()
       .single()
@@ -226,9 +224,9 @@ export class ShippingRepository {
 
   async adminUpdateShippingRate(rateId: string, rate: Partial<Omit<ShippingRate, 'id'>>) {
     const supabase = await createServerClient()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await supabase
       .from('shipping_rates')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .update(rate as any)
       .eq('id', rateId)
       .select()

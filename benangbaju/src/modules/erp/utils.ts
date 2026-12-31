@@ -17,6 +17,81 @@ export function getDefaultStockBucketForChannel(channel: OfflineChannel): StockB
   return 'grade_a'
 }
 
+/**
+ * Whether a sale channel settles via marketplace escrow payout rather than immediate cash.
+ */
+export function isMarketplaceEscrowChannel(channel: OfflineChannel): boolean {
+  return channel === 'shopee_manual' || channel === 'tiktok_manual'
+}
+
+/**
+ * Returns today's date string (YYYY-MM-DD) strictly in Asia/Jakarta (WIB, UTC+7)
+ * so midnight-07:00 WIB transactions never roll back to yesterday's UTC date!
+ */
+export function getTodayWib(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
+export function getCurrentMonthWib(date: Date = new Date()): string {
+  return getTodayWib(date).slice(0, 7)
+}
+
+/**
+ * Computes fair per-item HPP across a multi-SKU production batch where different models
+ * have different fabric consumption (m/pcs) AND different unit tailoring fees (Rp/pcs)!
+ */
+export function calculateBatchItemHpps(params: {
+  totalFabricCost: number
+  accessoriesFeeTotal: number
+  items: Array<{
+    id: string
+    qty_good: number
+    consumption_m_per_pcs: number
+    unit_tailoring_fee: number
+  }>
+}): Record<string, number> {
+  const totalGood = params.items.reduce((a, i) => a + Math.max(0, i.qty_good), 0)
+  const totalWeightedMeters = params.items.reduce(
+    (a, i) => a + Math.max(0, i.qty_good) * Math.max(0.1, i.consumption_m_per_pcs || 1.5),
+    0
+  )
+  const accPerPcs = totalGood > 0 ? params.accessoriesFeeTotal / totalGood : 0
+
+  const result: Record<string, number> = {}
+  for (const it of params.items) {
+    if (it.qty_good <= 0 || totalGood <= 0) {
+      result[it.id] = 0
+      continue
+    }
+    const fabricSharePerPcs =
+      totalWeightedMeters > 0
+        ? (params.totalFabricCost / totalWeightedMeters) * Math.max(0.1, it.consumption_m_per_pcs || 1.5)
+        : 0
+    result[it.id] = Math.round(fabricSharePerPcs + Math.max(0, it.unit_tailoring_fee) + accPerPcs)
+  }
+  return result
+}
+
+/**
+ * Browser helper to export 2D string rows as a UTF-8 BOM CSV file.
+ */
+export function downloadCsvFile(filename: string, rows: string[][]): void {
+  if (typeof window === 'undefined') return
+  const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export const YARD_TO_METER = 0.9144
 export const DEFAULT_METERS_PER_KG = 4.5
 

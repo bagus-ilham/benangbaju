@@ -133,6 +133,7 @@ export interface ProductionBatchItem {
   batch_id: string
   variant_id: string
   consumption_m_per_pcs: number
+  unit_tailoring_fee: number
   qty_target: number
   qty_good: number
   qty_reject: number
@@ -174,6 +175,7 @@ export interface ErpVariantOption {
   variant_name: string
   price: number
   stock: number
+  stock_my: number
   stock_reject: number
   stock_sample: number
   stock_display: number
@@ -213,6 +215,8 @@ export interface StockOpnameOverviewData {
 }
 
 export type OfflineChannel =
+  | 'shopee_manual'
+  | 'tiktok_manual'
   | 'event'
   | 'whatsapp'
   | 'reject_sale'
@@ -266,6 +270,7 @@ export interface OfflineSale {
   sale_date: string
   channel: OfflineChannel
   stock_bucket?: StockBucket
+  record_cashflow?: boolean
   event_id: string | null
   event_name?: string | null
   wallet_id: string | null
