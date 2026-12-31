@@ -3,8 +3,10 @@ import {
   getWorkTrackerBoardAction,
   upsertWorkTrackerLogAction,
   createWorkTrackerTemplateAction,
+  updateWorkTrackerTemplateAction,
   archiveWorkTrackerTemplateAction,
   createCalendarEventAction,
+  updateCalendarEventAction,
   toggleCalendarEventDoneAction,
   deleteCalendarEventAction,
   upsertDailyAdsLogAction,
@@ -44,6 +46,16 @@ export function useCreateWorkTrackerTemplate() {
   })
 }
 
+export function useUpdateWorkTrackerTemplate() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateWorkTrackerTemplateAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
 export function useArchiveWorkTrackerTemplate() {
   const qc = useQueryClient()
   return useMutation({
@@ -58,6 +70,16 @@ export function useCreateCalendarEvent() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: createCalendarEventAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useUpdateCalendarEvent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateCalendarEventAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
     },

@@ -9,8 +9,10 @@ import {
   useWorkTrackerBoard,
   useUpsertWorkTrackerLog,
   useCreateWorkTrackerTemplate,
+  useUpdateWorkTrackerTemplate,
   useArchiveWorkTrackerTemplate,
   useCreateCalendarEvent,
+  useUpdateCalendarEvent,
   useToggleCalendarEventDone,
   useDeleteCalendarEvent,
 } from '@/modules/erp/tracker-hooks'
@@ -61,8 +63,9 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [noteDraftMap, setNoteDraftMap] = useState<Record<string, string>>({})
 
-  // Add new routine task modal
+  // Add/Edit routine task modal
   const [showAddTaskModal, setShowAddTaskModal] = useState(false)
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
   const [newCadence, setNewCadence] = useState<TrackerCadence>('daily')
   const [newCategory, setNewCategory] = useState<TrackerCategory>('konten')
   const [newTitle, setNewTitle] = useState('')
@@ -72,8 +75,9 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   const [newUnit, setNewUnit] = useState('tugas')
   const [newPriority, setNewPriority] = useState<TrackerPriority>('high')
 
-  // Add new calendar event modal (Photoshoot, Upload Produk, Lebaran, Bazar, etc.)
+  // Add/Edit calendar event modal (Photoshoot, Upload Produk, Lebaran, Bazar, etc.)
   const [showAddEventModal, setShowAddEventModal] = useState(false)
+  const [editingEventId, setEditingEventId] = useState<string | null>(null)
   const [evDate, setEvDate] = useState('2027-01-10')
   const [evEndDate, setEvEndDate] = useState('')
   const [evTitle, setEvTitle] = useState('')
@@ -88,8 +92,10 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   )
   const upsertLog = useUpsertWorkTrackerLog()
   const createTemplate = useCreateWorkTrackerTemplate()
+  const updateTemplate = useUpdateWorkTrackerTemplate()
   const archiveTemplate = useArchiveWorkTrackerTemplate()
   const createCalEvent = useCreateCalendarEvent()
+  const updateCalEvent = useUpdateCalendarEvent()
   const toggleCalEvent = useToggleCalendarEventDone()
   const deleteCalEvent = useDeleteCalendarEvent()
 
@@ -198,30 +204,85 @@ export default function TrackerKerjaPage(): React.JSX.Element {
     }
   }
 
+  const openCreateEventModal = (dateStr: string) => {
+    setEditingEventId(null)
+    setEvDate(dateStr)
+    setEvEndDate('')
+    setEvTitle('')
+    setEvCategory('photoshoot')
+    setEvPic('Owner + Tim DM')
+    setEvNotes('')
+    setShowAddEventModal(true)
+  }
+
+  const openEditEventModal = (ev: CalendarEventItem) => {
+    setEditingEventId(ev.id)
+    setEvDate(ev.event_date)
+    setEvEndDate(ev.end_date || '')
+    setEvTitle(ev.title)
+    setEvCategory(ev.category)
+    setEvPic(ev.pic_role)
+    setEvNotes(ev.notes || '')
+    setShowAddEventModal(true)
+  }
+
+  const openCreateTaskModal = (defaultCadence: TrackerCadence) => {
+    setEditingTaskId(null)
+    setNewCadence(defaultCadence)
+    setNewCategory('konten')
+    setNewTitle('')
+    setNewGuide('')
+    setNewPic('Tim DM')
+    setNewTarget('1')
+    setNewUnit('tugas')
+    setNewPriority('high')
+    setShowAddTaskModal(true)
+  }
+
+  const openEditTaskModal = (item: WorkTrackerItem) => {
+    setEditingTaskId(item.id)
+    setNewCadence(item.cadence)
+    setNewCategory(item.category)
+    setNewTitle(item.title)
+    setNewGuide(item.guide || '')
+    setNewPic(item.pic_role)
+    setNewTarget(String(item.target_value))
+    setNewUnit(item.unit)
+    setNewPriority(item.priority)
+    setShowAddTaskModal(true)
+  }
+
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim()) {
       toast.error('Judul tugas wajib diisi')
       return
     }
+    const payload = {
+      cadence: newCadence,
+      category: newCategory,
+      title: newTitle.trim(),
+      guide: newGuide.trim() || null,
+      pic_role: newPic.trim() || 'Tim DM',
+      target_value: Math.max(0.5, Number(newTarget) || 1),
+      unit: newUnit.trim() || 'tugas',
+      priority: newPriority,
+    }
     try {
-      await createTemplate.mutateAsync({
-        cadence: newCadence,
-        category: newCategory,
-        title: newTitle.trim(),
-        guide: newGuide.trim() || null,
-        pic_role: newPic.trim() || 'Tim DM',
-        target_value: Math.max(0.5, Number(newTarget) || 1),
-        unit: newUnit.trim() || 'tugas',
-        priority: newPriority,
-      })
-      toast.success('Tugas rutin baru berhasil ditambahkan!')
+      if (editingTaskId) {
+        await updateTemplate.mutateAsync({ id: editingTaskId, ...payload })
+        toast.success('Tugas rutin berhasil diperbarui!')
+      } else {
+        await createTemplate.mutateAsync(payload)
+        toast.success('Tugas rutin baru berhasil ditambahkan!')
+      }
+      setEditingTaskId(null)
       setNewTitle('')
       setNewGuide('')
       setShowAddTaskModal(false)
       handleSelectCadence(newCadence)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menambahkan tugas')
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan tugas')
     }
   }
 
@@ -231,16 +292,23 @@ export default function TrackerKerjaPage(): React.JSX.Element {
       toast.error('Judul jadwal wajib diisi')
       return
     }
+    const payload = {
+      event_date: evDate,
+      end_date: evEndDate || null,
+      title: evTitle.trim(),
+      category: evCategory,
+      pic_role: evPic.trim() || 'Owner + Tim DM',
+      notes: evNotes.trim() || null,
+    }
     try {
-      await createCalEvent.mutateAsync({
-        event_date: evDate,
-        end_date: evEndDate || null,
-        title: evTitle.trim(),
-        category: evCategory,
-        pic_role: evPic.trim() || 'Owner + Tim DM',
-        notes: evNotes.trim() || null,
-      })
-      toast.success('Jadwal berhasil ditambahkan ke Kalender & otomatis masuk Task Harian!')
+      if (editingEventId) {
+        await updateCalEvent.mutateAsync({ id: editingEventId, ...payload })
+        toast.success('Jadwal kalender berhasil diperbarui!')
+      } else {
+        await createCalEvent.mutateAsync(payload)
+        toast.success('Jadwal berhasil ditambahkan ke Kalender & otomatis masuk Task Harian!')
+      }
+      setEditingEventId(null)
       setEvTitle('')
       setEvNotes('')
       setEvEndDate('')
@@ -248,7 +316,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
       setSelectedCalDate(evDate)
       setShowAddEventModal(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menambah jadwal')
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan jadwal')
     }
   }
 
@@ -330,22 +398,16 @@ export default function TrackerKerjaPage(): React.JSX.Element {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => {
-              setEvDate(viewMode === 'calendar' ? selectedCalDate : cadence === 'daily' ? periodKey : '2027-01-10')
-              setShowAddEventModal(true)
-            }}
+            onClick={() =>
+              openCreateEventModal(
+                viewMode === 'calendar' ? selectedCalDate : cadence === 'daily' ? periodKey : '2027-01-10'
+              )
+            }
           >
             <HandDrawnIcon name="plus" size={14} className="mr-1.5" />
             Tambah Jadwal Kalender
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setNewCadence(cadence)
-              setShowAddTaskModal(true)
-            }}
-          >
+          <Button size="sm" variant="outline" onClick={() => openCreateTaskModal(cadence)}>
             + Tugas Rutin
           </Button>
         </div>
@@ -656,10 +718,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => {
-                  setEvDate(selectedCalDate)
-                  setShowAddEventModal(true)
-                }}
+                onClick={() => openCreateEventModal(selectedCalDate)}
               >
                 + Tambah Jadwal
               </Button>
@@ -713,14 +772,25 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                         </p>
                         <p className="text-[10px] text-neutral-500 mt-0.5">PIC: {ev.pic_role}</p>
                         {ev.notes && <p className="text-[11px] text-neutral-600 mt-1">{ev.notes}</p>}
+                        <div className="flex items-center gap-3 mt-2 pt-1.5 border-t border-neutral-100">
+                          <button
+                            type="button"
+                            onClick={() => openEditEventModal(ev)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-blue-text hover:underline cursor-pointer"
+                          >
+                            <HandDrawnIcon name="edit" size={12} />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCalEvent(ev)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
+                          >
+                            <HandDrawnIcon name="trash" size={12} />
+                            Hapus
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCalEvent(ev)}
-                        className="text-neutral-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <HandDrawnIcon name="trash" size={13} />
-                      </button>
                     </div>
                   </div>
                 ))
@@ -734,26 +804,43 @@ export default function TrackerKerjaPage(): React.JSX.Element {
               </p>
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                 {monthEvents.map((ev) => (
-                  <button
+                  <div
                     key={ev.id}
-                    type="button"
-                    onClick={() => setSelectedCalDate(ev.event_date)}
-                    className={`w-full text-left rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 ${
                       selectedCalDate === ev.event_date
                         ? 'bg-brand-gold/50 border-brand-gold-stroke'
                         : 'bg-neutral-50 border-neutral-100 hover:bg-brand-cream/70'
                     }`}
                   >
-                    <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCalDate(ev.event_date)}
+                      className="min-w-0 flex-1 text-left cursor-pointer truncate"
+                    >
                       <span className="text-[10px] font-bold text-brand-blue-text mr-2">
                         {ev.event_date.slice(8, 10)}/{ev.event_date.slice(5, 7)}
                       </span>
-                      <span className={`font-medium truncate ${ev.is_done ? 'line-through text-neutral-400' : 'text-brand-plum'}`}>
+                      <span className={`font-medium ${ev.is_done ? 'line-through text-neutral-400' : 'text-brand-plum'}`}>
                         {ev.title}
                       </span>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditEventModal(ev)}
+                        className="text-[10px] font-semibold text-brand-blue-text hover:underline px-1 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCalEvent(ev)}
+                        className="text-[10px] font-semibold text-red-600 hover:underline px-1 cursor-pointer"
+                      >
+                        Hapus
+                      </button>
                     </div>
-                    {ev.is_done && <span className="text-[10px] font-bold text-emerald-700 shrink-0">✓</span>}
-                  </button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -949,6 +1036,22 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                         {ev.title}
                       </p>
                       {ev.notes && <p className="text-neutral-600 mt-0.5">{ev.notes}</p>}
+                      <div className="flex items-center gap-3 mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditEventModal(ev)}
+                          className="text-[11px] font-semibold text-brand-blue-text hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCalEvent(ev)}
+                          className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1101,15 +1204,21 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                               onClick={() => setExpandedId(isExpanded ? null : item.id)}
                               className="text-[11px] font-semibold text-brand-blue-text hover:underline cursor-pointer"
                             >
-                              {isExpanded ? 'Tutup Catatan' : item.notes ? 'Lihat/Edit Catatan' : '+ Catatan'}
+                              {isExpanded ? 'Tutup Catatan' : item.notes ? 'Catatan' : '+ Catatan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditTaskModal(item)}
+                              className="text-[11px] font-semibold text-brand-plum hover:underline cursor-pointer"
+                            >
+                              Edit
                             </button>
                             <button
                               type="button"
                               onClick={() => handleArchiveTask(item)}
-                              className="text-neutral-400 hover:text-red-600 cursor-pointer"
-                              title="Arsipkan tugas"
+                              className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
                             >
-                              <HandDrawnIcon name="trash" size={13} />
+                              Hapus
                             </button>
                           </div>
                         </div>
@@ -1152,7 +1261,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-heading font-semibold text-brand-plum">
-                  Tambah Jadwal Kalender 2027
+                  {editingEventId ? 'Edit Jadwal Kalender' : 'Tambah Jadwal Kalender 2027'}
                 </h3>
                 <p className="text-xs text-neutral-500">
                   Otomatis tampil di Kalender &amp; masuk ke Checklist Harian pada tanggal tersebut!
@@ -1160,7 +1269,10 @@ export default function TrackerKerjaPage(): React.JSX.Element {
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddEventModal(false)}
+                onClick={() => {
+                  setEditingEventId(null)
+                  setShowAddEventModal(false)
+                }}
                 className="text-neutral-400 hover:text-brand-plum p-1 cursor-pointer"
               >
                 <HandDrawnIcon name="close" size={18} />
@@ -1242,11 +1354,24 @@ export default function TrackerKerjaPage(): React.JSX.Element {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowAddEventModal(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditingEventId(null)
+                    setShowAddEventModal(false)
+                  }}
+                >
                   Batal
                 </Button>
-                <Button type="submit" variant="cta" size="sm" isLoading={createCalEvent.isPending}>
-                  Simpan ke Kalender
+                <Button
+                  type="submit"
+                  variant="cta"
+                  size="sm"
+                  isLoading={createCalEvent.isPending || updateCalEvent.isPending}
+                >
+                  {editingEventId ? 'Simpan Perubahan' : 'Simpan ke Kalender'}
                 </Button>
               </div>
             </form>
@@ -1260,11 +1385,14 @@ export default function TrackerKerjaPage(): React.JSX.Element {
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 md:p-6 shadow-xl space-y-4 my-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-heading font-semibold text-brand-plum">
-                Tambah Tugas Rutin / Target Baru
+                {editingTaskId ? 'Edit Tugas Rutin' : 'Tambah Tugas Rutin / Target Baru'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddTaskModal(false)}
+                onClick={() => {
+                  setEditingTaskId(null)
+                  setShowAddTaskModal(false)
+                }}
                 className="text-neutral-400 hover:text-brand-plum p-1 cursor-pointer"
               >
                 <HandDrawnIcon name="close" size={18} />
@@ -1373,11 +1501,24 @@ export default function TrackerKerjaPage(): React.JSX.Element {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowAddTaskModal(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditingTaskId(null)
+                    setShowAddTaskModal(false)
+                  }}
+                >
                   Batal
                 </Button>
-                <Button type="submit" variant="cta" size="sm" isLoading={createTemplate.isPending}>
-                  Simpan Tugas Rutin
+                <Button
+                  type="submit"
+                  variant="cta"
+                  size="sm"
+                  isLoading={createTemplate.isPending || updateTemplate.isPending}
+                >
+                  {editingTaskId ? 'Simpan Perubahan' : 'Simpan Tugas Rutin'}
                 </Button>
               </div>
             </form>

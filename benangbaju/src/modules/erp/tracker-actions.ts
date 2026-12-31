@@ -329,6 +329,33 @@ export async function archiveWorkTrackerTemplateAction(templateId: string): Prom
   if (error) wrapDbError(error, 'Gagal mengarsipkan tugas')
 }
 
+const updateTemplateSchema = createTemplateSchema.extend({
+  id: z.string().uuid(),
+})
+
+export async function updateWorkTrackerTemplateAction(
+  input: z.infer<typeof updateTemplateSchema>
+): Promise<void> {
+  await requireAdmin()
+  const parsed = updateTemplateSchema.parse(input)
+  const db = getErpDb()
+  const { error } = await db
+    .from('work_tracker_templates')
+    .update({
+      cadence: parsed.cadence,
+      category: parsed.category,
+      title: parsed.title.trim(),
+      guide: parsed.guide?.trim() || null,
+      pic_role: parsed.pic_role.trim(),
+      target_value: parsed.target_value,
+      unit: parsed.unit.trim(),
+      priority: parsed.priority,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (error) wrapDbError(error, 'Gagal memperbarui tugas rutin')
+}
+
 // ============================================================================
 // CALENDAR EVENT CRUD (Photoshoot, Upload Produk, Lebaran, Bazar, dll)
 // ============================================================================
@@ -398,6 +425,31 @@ export async function deleteCalendarEventAction(eventId: string): Promise<void> 
   const db = getErpDb()
   const { error } = await db.from('calendar_events').delete().eq('id', eventId)
   if (error) wrapDbError(error, 'Gagal menghapus jadwal')
+}
+
+const updateCalendarEventSchema = createCalendarEventSchema.extend({
+  id: z.string().uuid(),
+})
+
+export async function updateCalendarEventAction(
+  input: z.infer<typeof updateCalendarEventSchema>
+): Promise<void> {
+  await requireAdmin()
+  const parsed = updateCalendarEventSchema.parse(input)
+  const db = getErpDb()
+  const { error } = await db
+    .from('calendar_events')
+    .update({
+      event_date: parsed.event_date,
+      end_date: parsed.end_date || null,
+      title: parsed.title.trim(),
+      category: parsed.category,
+      pic_role: parsed.pic_role.trim(),
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (error) wrapDbError(error, 'Gagal memperbarui jadwal kalender')
 }
 
 // ============================================================================
