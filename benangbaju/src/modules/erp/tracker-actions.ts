@@ -5,10 +5,12 @@ import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import {
   getPeriodKey,
+  type CalendarEventItem,
   type TrackerCadence,
   type WorkTrackerItem,
   type WorkTrackerTemplate,
 } from './tracker-utils'
+import type { DmMonthlyTarget } from './types'
 
 function getErpDb(): SupabaseClient {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
@@ -24,7 +26,7 @@ function getErpDb(): SupabaseClient {
 function wrapDbError(error: { message?: string; code?: string } | null, fallback: string): never {
   if (error?.code === '42P01' || error?.message?.includes('does not exist')) {
     throw new Error(
-      'Tabel Tracker Kerja belum ada di database. Jalankan migrasi Supabase (20261227204500_erp_work_tracker_routines.sql) terlebih dahulu.'
+      'Tabel Tracker / Kalender belum ada di database. Jalankan migrasi Supabase terbaru terlebih dahulu.'
     )
   }
   throw new Error(error?.message || fallback)
@@ -33,18 +35,40 @@ function wrapDbError(error: { message?: string; code?: string } | null, fallback
 export interface TrackerBoardData {
   cadence: TrackerCadence
   periodKey: string
+  calendarMonthYm: string // YYYY-MM shown in Calendar view
   items: WorkTrackerItem[]
   cadenceSummary: Record<TrackerCadence, { total: number; done: number; periodKey: string }>
+  monthEvents: CalendarEventItem[]
+  todayEvents: CalendarEventItem[]
+  monthlyTarget: DmMonthlyTarget | null
+  allTargets2027: DmMonthlyTarget[]
+  dailyDoneByDate: Record<string, { done: number; total: number }>
 }
 
 export async function getWorkTrackerBoardAction(
   cadence: TrackerCadence,
-  periodKey: string
+  periodKey: string,
+  calendarMonthYm?: string
 ): Promise<TrackerBoardData> {
   await requireAdmin()
   const db = getErpDb()
 
   const now = new Date()
+  const activeMonthYm =
+    calendarMonthYm ||
+    (cadence === 'daily'
+      ? periodKey.slice(0, 7)
+      : cadence === 'monthly'
+        ? periodKey
+        : '2027-01')
+
+  const [yStr, mStr] = activeMonthYm.split('-')
+  const calYear = Number(yStr) || 2027
+  const calMonth = Number(mStr) || 1
+  const monthStart = `${calYear}-${String(calMonth).padStart(2, '0')}-01`
+  const lastDay = new Date(calYear, calMonth, 0).getDate()
+  const monthEnd = `${calYear}-${String(calMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+
   const currentKeys: Record<TrackerCadence, string> = {
     daily: cadence === 'daily' ? periodKey : getPeriodKey('daily', now),
     weekly: cadence === 'weekly' ? periodKey : getPeriodKey('weekly', now),
@@ -53,8 +77,9 @@ export async function getWorkTrackerBoardAction(
   }
 
   const uniqueKeys = Array.from(new Set(Object.values(currentKeys)))
+  const activeDailyDate = cadence === 'daily' ? periodKey : getPeriodKey('daily', now)
 
-  const [tplRes, logRes] = await Promise.all([
+  const [tplRes, logRes, monthDailyLogsRes, calMonthRes, calDayRes, dmRes] = await Promise.all([
     db
       .from('work_tracker_templates')
       .select('*')
@@ -62,6 +87,24 @@ export async function getWorkTrackerBoardAction(
       .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true }),
     db.from('work_tracker_logs').select('*').in('period_key', uniqueKeys),
+    db
+      .from('work_tracker_logs')
+      .select('period_key, is_done')
+      .gte('period_key', monthStart)
+      .lte('period_key', monthEnd),
+    db
+      .from('calendar_events')
+      .select('*')
+      .gte('event_date', monthStart)
+      .lte('event_date', monthEnd)
+      .order('event_date', { ascending: true })
+      .order('created_at', { ascending: true }),
+    db
+      .from('calendar_events')
+      .select('*')
+      .eq('event_date', activeDailyDate)
+      .order('created_at', { ascending: true }),
+    db.from('dm_monthly_targets').select('*').order('period_ym', { ascending: true }),
   ])
 
   if (tplRes.error) wrapDbError(tplRes.error, 'Gagal memuat daftar tugas tracker')
@@ -122,11 +165,62 @@ export async function getWorkTrackerBoardAction(
       }
     })
 
+  // Aggregate daily completion count per date in active calendar month
+  const dailyTotalTpl = cadenceSummary.daily.total
+  const dailyDoneByDate: Record<string, { done: number; total: number }> = {}
+  for (const l of monthDailyLogsRes.data || []) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(l.period_key)) continue
+    if (!dailyDoneByDate[l.period_key]) {
+      dailyDoneByDate[l.period_key] = { done: 0, total: dailyTotalTpl }
+    }
+    if (l.is_done) dailyDoneByDate[l.period_key].done += 1
+  }
+
+  const monthEvents: CalendarEventItem[] = (calMonthRes.data || []).map((ev) => ({
+    ...ev,
+    is_done: Boolean(ev.is_done),
+  }))
+
+  const todayEvents: CalendarEventItem[] = (calDayRes.data || []).map((ev) => ({
+    ...ev,
+    is_done: Boolean(ev.is_done),
+  }))
+
+  const allTargets2027: DmMonthlyTarget[] = (dmRes.data || []).map((t) => ({
+    ...t,
+    target_omzet_total: Number(t.target_omzet_total || 0),
+    target_omzet_ads_only: Number(t.target_omzet_ads_only || 0),
+    budget_ads_total: Number(t.budget_ads_total || 0),
+    budget_shopee_ads: Number(t.budget_shopee_ads || 0),
+    budget_tiktok_ads: Number(t.budget_tiktok_ads || 0),
+    budget_meta_ads: Number(t.budget_meta_ads || 0),
+    budget_sample_affiliate: Number(t.budget_sample_affiliate || 0),
+    target_video_count: Number(t.target_video_count || 0),
+    actual_video_count: Number(t.actual_video_count || 0),
+    target_live_hours: Number(t.target_live_hours || 0),
+    actual_live_hours: Number(t.actual_live_hours || 0),
+    target_ig_posts: Number(t.target_ig_posts || 0),
+    actual_ig_posts: Number(t.actual_ig_posts || 0),
+    target_affiliates_active: Number(t.target_affiliates_active || 0),
+    actual_affiliates_active: Number(t.actual_affiliates_active || 0),
+  }))
+
+  const monthlyTarget =
+    allTargets2027.find((t) => t.period_ym === activeMonthYm) ||
+    allTargets2027.find((t) => t.period_ym === '2027-01') ||
+    null
+
   return {
     cadence,
     periodKey,
+    calendarMonthYm: activeMonthYm,
     items,
     cadenceSummary,
+    monthEvents,
+    todayEvents,
+    monthlyTarget,
+    allTargets2027,
+    dailyDoneByDate,
   }
 }
 
@@ -216,4 +310,75 @@ export async function archiveWorkTrackerTemplateAction(templateId: string): Prom
     .update({ is_active: false, updated_at: new Date().toISOString() })
     .eq('id', templateId)
   if (error) wrapDbError(error, 'Gagal mengarsipkan tugas')
+}
+
+// ============================================================================
+// CALENDAR EVENT CRUD (Photoshoot, Upload Produk, Lebaran, Bazar, dll)
+// ============================================================================
+
+const createCalendarEventSchema = z.object({
+  event_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  title: z.string().min(2),
+  category: z.enum([
+    'photoshoot',
+    'product_launch',
+    'campaign_lebaran',
+    'produksi',
+    'event_bazar',
+    'konten_live',
+    'keuangan',
+    'lainnya',
+  ]),
+  pic_role: z.string().min(1).default('Owner + Tim DM'),
+  notes: z.string().nullable().optional(),
+})
+
+export async function createCalendarEventAction(
+  input: z.infer<typeof createCalendarEventSchema>
+): Promise<{ id: string }> {
+  const { user } = await requireAdmin()
+  const parsed = createCalendarEventSchema.parse(input)
+  const db = getErpDb()
+
+  const { data, error } = await db
+    .from('calendar_events')
+    .insert({
+      event_date: parsed.event_date,
+      end_date: parsed.end_date || null,
+      title: parsed.title.trim(),
+      category: parsed.category,
+      pic_role: parsed.pic_role.trim(),
+      notes: parsed.notes?.trim() || null,
+      is_done: false,
+      created_by: user.id,
+    })
+    .select('id')
+    .single()
+  if (error) wrapDbError(error, 'Gagal menambahkan jadwal ke kalender')
+  return data
+}
+
+export async function toggleCalendarEventDoneAction(
+  eventId: string,
+  isDone: boolean
+): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { error } = await db
+    .from('calendar_events')
+    .update({
+      is_done: isDone,
+      completed_at: isDone ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', eventId)
+  if (error) wrapDbError(error, 'Gagal memperbarui status jadwal')
+}
+
+export async function deleteCalendarEventAction(eventId: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { error } = await db.from('calendar_events').delete().eq('id', eventId)
+  if (error) wrapDbError(error, 'Gagal menghapus jadwal')
 }

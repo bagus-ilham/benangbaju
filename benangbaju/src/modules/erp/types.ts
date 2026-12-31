@@ -400,7 +400,12 @@ export interface DmMonthlyTarget {
 }
 
 export type ReturnLossChannel = 'shopee' | 'tiktok' | 'website' | 'offline'
-export type ReturnLossType = 'lost_in_transit' | 'swapped_return' | 'damaged_return' | 'rts_overdue'
+export type ReturnLossType =
+  | 'good_restock'
+  | 'damaged_return'
+  | 'swapped_return'
+  | 'lost_in_transit'
+  | 'rts_overdue'
 export type ReturnClaimStatus = 'open' | 'claimed' | 'reimbursed' | 'written_off'
 
 export interface ReturnLossLog {
@@ -409,6 +414,8 @@ export interface ReturnLossLog {
   period_ym: string
   channel: ReturnLossChannel
   loss_type: ReturnLossType
+  variant_id?: string | null
+  restock_bucket?: 'none' | 'grade_a' | 'reject'
   order_number: string | null
   tracking_number: string | null
   sku: string | null

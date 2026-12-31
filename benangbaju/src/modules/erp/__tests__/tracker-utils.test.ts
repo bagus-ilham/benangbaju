@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  buildMonthCalendarGrid,
   getPeriodKey,
   shiftPeriodKey,
   formatPeriodLabel,
@@ -43,5 +44,14 @@ describe('Work Tracker Utilities', () => {
     expect(summary.pct).toBe(75)
     expect(summary.byCategory.konten).toEqual({ total: 2, done: 1, pct: 50 })
     expect(summary.byCategory.ads).toEqual({ total: 1, done: 1, pct: 100 })
+  })
+
+  it('builds a Monday-first calendar grid containing all days of Jan 2027', () => {
+    const grid = buildMonthCalendarGrid(2027, 1) // Jan 1 2027 is Friday -> offset 4
+    expect(grid.length % 7).toBe(0)
+    const inJan = grid.filter((c) => c.inCurrentMonth)
+    expect(inJan.length).toBe(31)
+    expect(inJan[0].dateStr).toBe('2027-01-01')
+    expect(inJan[30].dateStr).toBe('2027-01-31')
   })
 })

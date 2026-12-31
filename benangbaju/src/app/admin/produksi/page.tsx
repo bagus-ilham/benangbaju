@@ -366,7 +366,7 @@ export default function ProduksiPage(): React.JSX.Element {
             onClick={() => setActiveTab(tab.id)}
             className={`px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
               activeTab === tab.id
-                ? 'bg-brand-plum text-brand-cream border-brand-plum'
+                ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-xs'
                 : 'bg-white text-neutral-600 border-neutral-200 hover:bg-brand-cream/60'
             }`}
           >

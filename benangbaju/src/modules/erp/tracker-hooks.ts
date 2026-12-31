@@ -4,13 +4,20 @@ import {
   upsertWorkTrackerLogAction,
   createWorkTrackerTemplateAction,
   archiveWorkTrackerTemplateAction,
+  createCalendarEventAction,
+  toggleCalendarEventDoneAction,
+  deleteCalendarEventAction,
 } from './tracker-actions'
 import type { TrackerCadence } from './tracker-utils'
 
-export function useWorkTrackerBoard(cadence: TrackerCadence, periodKey: string) {
+export function useWorkTrackerBoard(
+  cadence: TrackerCadence,
+  periodKey: string,
+  calendarMonthYm?: string
+) {
   return useQuery({
-    queryKey: ['admin', 'erp', 'tracker', cadence, periodKey],
-    queryFn: () => getWorkTrackerBoardAction(cadence, periodKey),
+    queryKey: ['admin', 'erp', 'tracker', cadence, periodKey, calendarMonthYm ?? 'auto'],
+    queryFn: () => getWorkTrackerBoardAction(cadence, periodKey, calendarMonthYm),
   })
 }
 
@@ -38,6 +45,37 @@ export function useArchiveWorkTrackerTemplate() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: archiveWorkTrackerTemplateAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useCreateCalendarEvent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: createCalendarEventAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useToggleCalendarEventDone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ eventId, isDone }: { eventId: string; isDone: boolean }) =>
+      toggleCalendarEventDoneAction(eventId, isDone),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useDeleteCalendarEvent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteCalendarEventAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
     },

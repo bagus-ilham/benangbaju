@@ -23,7 +23,7 @@ const playpenSans = Playpen_Sans({
 })
 
 export const viewport: Viewport = {
-  themeColor: '#3D2452',
+  themeColor: '#FAF8F5',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: '/image/svg/logo/logo-favicon.svg',
-    apple: '/icons/icon-192.png',
+    apple: '/icons/apple-touch-icon.png',
   },
   openGraph: {
     title: 'Benangbaju — Show How Really Well-Dressed You Are',

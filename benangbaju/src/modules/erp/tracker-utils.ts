@@ -189,3 +189,108 @@ export function computeTrackerProgress(items: Pick<WorkTrackerItem, 'is_done' | 
 
   return { total, doneCount, pct, byCategory }
 }
+
+// ============================================================================
+// GOOGLE-CALENDAR-STYLE SCHEDULE UTILITIES
+// ============================================================================
+
+export type CalendarCategory =
+  | 'photoshoot'
+  | 'product_launch'
+  | 'campaign_lebaran'
+  | 'produksi'
+  | 'event_bazar'
+  | 'konten_live'
+  | 'keuangan'
+  | 'lainnya'
+
+export interface CalendarEventItem {
+  id: string
+  code: string | null
+  event_date: string // YYYY-MM-DD
+  end_date: string | null
+  title: string
+  category: CalendarCategory
+  pic_role: string
+  notes: string | null
+  is_done: boolean
+  completed_at: string | null
+}
+
+export const CALENDAR_CATEGORY_META: Record<
+  CalendarCategory,
+  { label: string; chipClass: string; dotClass: string }
+> = {
+  photoshoot: {
+    label: 'Photoshoot / Studio',
+    chipClass: 'bg-purple-50 text-purple-800 border-purple-200',
+    dotClass: 'bg-purple-500',
+  },
+  product_launch: {
+    label: 'Upload Produk Baru',
+    chipClass: 'bg-brand-blue-soft text-brand-plum border-brand-blue-stroke',
+    dotClass: 'bg-brand-blue-text',
+  },
+  campaign_lebaran: {
+    label: 'Lebaran / Campaign',
+    chipClass: 'bg-brand-gold text-brand-plum border-brand-gold-stroke',
+    dotClass: 'bg-amber-500',
+  },
+  produksi: {
+    label: 'Produksi & Makloon',
+    chipClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    dotClass: 'bg-emerald-500',
+  },
+  event_bazar: {
+    label: 'Event / Bazar Pop-Up',
+    chipClass: 'bg-pink-50 text-pink-800 border-pink-200',
+    dotClass: 'bg-pink-500',
+  },
+  konten_live: {
+    label: 'Konten & Live Marathon',
+    chipClass: 'bg-rose-50 text-rose-800 border-rose-200',
+    dotClass: 'bg-rose-500',
+  },
+  keuangan: {
+    label: 'Keuangan, SO & Ayah',
+    chipClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    dotClass: 'bg-amber-600',
+  },
+  lainnya: {
+    label: 'Lainnya',
+    chipClass: 'bg-neutral-100 text-neutral-700 border-neutral-200',
+    dotClass: 'bg-neutral-400',
+  },
+}
+
+export interface CalendarGridCell {
+  dateStr: string // YYYY-MM-DD
+  dayNum: number
+  inCurrentMonth: boolean
+}
+
+/**
+ * Builds a Monday-first 6-week (or 5-week) calendar grid for a given year and 1-based month.
+ */
+export function buildMonthCalendarGrid(year: number, month1Based: number): CalendarGridCell[] {
+  const firstOfMonth = new Date(year, month1Based - 1, 1)
+  const lastOfMonth = new Date(year, month1Based, 0)
+  // Convert Sunday=0..Saturday=6 into Monday=0..Sunday=6
+  const startOffset = (firstOfMonth.getDay() + 6) % 7
+  const totalDays = lastOfMonth.getDate()
+  const totalCells = Math.ceil((startOffset + totalDays) / 7) * 7
+
+  const cells: CalendarGridCell[] = []
+  for (let i = 0; i < totalCells; i++) {
+    const d = new Date(year, month1Based - 1, 1 - startOffset + i)
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`
+    cells.push({
+      dateStr,
+      dayNum: d.getDate(),
+      inCurrentMonth: d.getMonth() === month1Based - 1 && d.getFullYear() === year,
+    })
+  }
+  return cells
+}

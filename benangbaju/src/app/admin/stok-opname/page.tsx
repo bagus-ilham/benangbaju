@@ -272,10 +272,10 @@ export default function StockOpnamePage(): React.JSX.Element {
           </div>
           <p className="text-[10px] text-neutral-400">Terpisah dari stok website</p>
         </div>
-        <div className="rounded-2xl bg-brand-plum text-brand-cream p-4">
-          <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Nilai Aset Grade A</p>
+        <div className="rounded-2xl bg-gradient-to-br from-brand-gold/75 to-brand-cream border border-brand-gold-stroke text-brand-plum p-4">
+          <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Nilai Aset Grade A</p>
           <p className="text-lg font-heading font-bold mt-1">{formatIdr(totals.assetValue)}</p>
-          <p className="text-[11px] text-brand-cream/75">Σ (Grade A × HPP)</p>
+          <p className="text-[11px] text-neutral-600">Σ (Grade A × HPP)</p>
         </div>
       </div>
 

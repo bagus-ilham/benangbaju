@@ -146,9 +146,10 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
     liveOfflineByMonth.set(ym, cur)
   }
 
-  // Aggregate shrinkage from return_loss_logs per period_ym (unreimbursed net loss)
+  // Aggregate shrinkage from return_loss_logs per period_ym (unreimbursed net loss; good_restock = 0)
   const logShrinkageByMonth = new Map<string, number>()
   for (const log of returnLogs) {
+    if (log.loss_type === 'good_restock') continue
     const netLoss =
       log.claim_status === 'reimbursed'
         ? Math.max(0, log.hpp_loss - log.reimbursed_amount)
@@ -520,7 +521,8 @@ export async function updateDmMonthlyActualsAction(
 const createReturnLogSchema = z.object({
   log_date: z.string().min(8),
   channel: z.enum(['shopee', 'tiktok', 'website', 'offline']),
-  loss_type: z.enum(['lost_in_transit', 'swapped_return', 'damaged_return', 'rts_overdue']),
+  loss_type: z.enum(['good_restock', 'damaged_return', 'swapped_return', 'lost_in_transit', 'rts_overdue']),
+  variant_id: z.string().uuid().nullable().optional(),
   order_number: z.string().nullable().optional(),
   tracking_number: z.string().nullable().optional(),
   sku: z.string().nullable().optional(),
@@ -533,10 +535,20 @@ const createReturnLogSchema = z.object({
 
 export async function createReturnLossLogAction(
   input: z.infer<typeof createReturnLogSchema>
-): Promise<{ id: string }> {
+): Promise<{ id: string; restock_bucket: 'none' | 'grade_a' | 'reject' }> {
   const { user } = await requireAdmin()
   const parsed = createReturnLogSchema.parse(input)
   const db = getErpDb()
+
+  const restockBucket: 'none' | 'grade_a' | 'reject' =
+    parsed.loss_type === 'good_restock'
+      ? 'grade_a'
+      : parsed.loss_type === 'damaged_return'
+        ? 'reject'
+        : 'none'
+
+  const effectiveHppLoss = parsed.loss_type === 'good_restock' ? 0 : Math.round(parsed.hpp_loss)
+  const initialClaimStatus = parsed.loss_type === 'good_restock' ? 'reimbursed' : 'open'
 
   const { data, error } = await db
     .from('return_loss_logs')
@@ -545,13 +557,15 @@ export async function createReturnLossLogAction(
       period_ym: parsed.log_date.slice(0, 7),
       channel: parsed.channel,
       loss_type: parsed.loss_type,
+      variant_id: parsed.variant_id || null,
+      restock_bucket: restockBucket,
       order_number: parsed.order_number?.trim() || null,
       tracking_number: parsed.tracking_number?.trim() || null,
       sku: parsed.sku?.trim() || null,
       product_name: parsed.product_name.trim(),
       qty: parsed.qty,
-      hpp_loss: Math.round(parsed.hpp_loss),
-      claim_status: 'open',
+      hpp_loss: effectiveHppLoss,
+      claim_status: initialClaimStatus,
       reimbursed_amount: 0,
       evidence_url: parsed.evidence_url?.trim() || null,
       notes: parsed.notes?.trim() || null,
@@ -560,7 +574,33 @@ export async function createReturnLossLogAction(
     .select('id')
     .single()
   if (error) wrapDbError(error, 'Gagal mencatat log retur / barang hilang')
-  return data
+
+  // Automatically restock Grade A (good_restock) or Reject Grade B (damaged_return) if variant selected
+  if (parsed.variant_id && (restockBucket === 'grade_a' || restockBucket === 'reject')) {
+    const col = restockBucket === 'grade_a' ? 'stock' : 'stock_reject'
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock, stock_reject')
+      .eq('id', parsed.variant_id)
+      .single()
+    const qtyBefore = Number((vRow as Record<string, unknown> | null)?.[col] || 0)
+    const qtyAfter = qtyBefore + parsed.qty
+    await db
+      .from('product_variants')
+      .update({ [col]: qtyAfter })
+      .eq('id', parsed.variant_id)
+    await db.from('stock_mutations').insert({
+      variant_id: parsed.variant_id,
+      type: restockBucket === 'grade_a' ? 'in' : 'adjustment',
+      qty: parsed.qty,
+      qty_before: qtyBefore,
+      qty_after: qtyAfter,
+      note: `Retur ${parsed.channel.toUpperCase()} (${restockBucket === 'grade_a' ? 'Barang Bagus -> Grade A' : 'Barang Cacat -> Reject B'})${parsed.tracking_number ? ` Resi ${parsed.tracking_number}` : ''}`,
+      created_by: user.id,
+    })
+  }
+
+  return { id: data.id, restock_bucket: restockBucket }
 }
 
 export async function updateReturnLossStatusAction(input: {

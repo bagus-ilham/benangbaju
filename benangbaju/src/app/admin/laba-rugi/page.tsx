@@ -51,9 +51,10 @@ function formatYm(ym: string): string {
 }
 
 const LOSS_TYPE_LABELS: Record<ReturnLossType, string> = {
+  good_restock: 'Barang Asli Bagus (Restock Grade A)',
+  damaged_return: 'Retur Cacat / Noda (Masuk Reject B)',
+  swapped_return: 'Isi Sampah / Barang Bekas (Bukan Benangbaju)',
   lost_in_transit: 'Paket Hilang di Ekspedisi',
-  swapped_return: 'Retur Ditukar Barang Aneh',
-  damaged_return: 'Retur Rusak / Cacat',
   rts_overdue: 'RTS >14 Hari Belum Kembali',
 }
 
@@ -456,7 +457,7 @@ export default function LabaRugiPage(): React.JSX.Element {
             onClick={() => setActiveTab(tab.id)}
             className={`px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
               activeTab === tab.id
-                ? 'bg-brand-plum text-brand-cream border-brand-plum'
+                ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-xs'
                 : 'bg-white text-neutral-600 border-neutral-200 hover:bg-brand-cream/60'
             }`}
           >
@@ -480,50 +481,44 @@ export default function LabaRugiPage(): React.JSX.Element {
                   key={ys.year}
                   className={`rounded-2xl p-5 border shadow-xs space-y-3 ${
                     is2027
-                      ? 'bg-brand-plum text-brand-cream border-brand-plum'
+                      ? 'bg-gradient-to-br from-brand-gold/70 via-brand-cream to-brand-blue-soft/75 text-brand-plum border-brand-gold-stroke'
                       : 'bg-white text-brand-plum border-neutral-200'
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span
                       className={`text-[10px] font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full ${
-                        is2027 ? 'bg-white/15 text-brand-gold' : 'bg-brand-cream text-brand-plum'
+                        is2027
+                          ? 'bg-white/85 border border-brand-plum/15 text-brand-plum'
+                          : 'bg-brand-cream text-brand-plum'
                       }`}
                     >
                       {is2027 ? '2027 (LIVE + TARGET RP1,18 M)' : `AUDIT ${ys.year}`}
                     </span>
-                    <span className="text-[11px] opacity-75">{ys.qty_sold.toLocaleString('id-ID')} pcs</span>
+                    <span className="text-[11px] text-neutral-600">{ys.qty_sold.toLocaleString('id-ID')} pcs</span>
                   </div>
 
                   <div>
-                    <p className="text-[11px] opacity-75">Omzet Kotor</p>
+                    <p className="text-[11px] text-neutral-600">Omzet Kotor</p>
                     <p className="text-xl font-heading font-bold">{formatIdr(ys.gross_revenue)}</p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-current/10">
+                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-brand-plum/10">
                     <div>
-                      <span className="opacity-70 block">Take Rate MP</span>
+                      <span className="text-neutral-500 block">Take Rate MP</span>
                       <strong>{ys.take_rate_pct}%</strong>
                     </div>
                     <div>
-                      <span className="opacity-70 block">Blended ROAS</span>
+                      <span className="text-neutral-500 block">Blended ROAS</span>
                       <strong>{ys.blended_roas}x</strong>
                     </div>
                     <div>
-                      <span className="opacity-70 block">Total Iklan</span>
+                      <span className="text-neutral-500 block">Total Iklan</span>
                       <strong>{formatIdr(ys.total_ads)}</strong>
                     </div>
                     <div>
-                      <span className="opacity-70 block">Laba Bersih Riil</span>
-                      <strong
-                        className={
-                          is2027
-                            ? 'text-brand-gold'
-                            : profitPos
-                              ? 'text-emerald-700'
-                              : 'text-red-600'
-                        }
-                      >
+                      <span className="text-neutral-500 block">Laba Bersih Riil</span>
+                      <strong className={profitPos ? 'text-emerald-700' : 'text-red-600'}>
                         {formatIdr(ys.real_net_profit)}
                       </strong>
                     </div>
@@ -552,8 +547,8 @@ export default function LabaRugiPage(): React.JSX.Element {
                   <Tooltip formatter={(val) => [`Rp${Number(val)} jt`, '']} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Bar dataKey="omzet2025" name="2025" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="omzet2026" name="2026" fill="#d97706" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="omzet2027" name="2027 (Live)" fill="#3d2452" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="omzet2026" name="2026" fill="#E8DCAA" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="omzet2027" name="2027 (Live)" fill="#567A83" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -573,7 +568,7 @@ export default function LabaRugiPage(): React.JSX.Element {
                     onClick={() => setSelectedYear(yr)}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                       selectedYear === yr
-                        ? 'bg-brand-plum text-brand-cream border-brand-plum'
+                        ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke'
                         : 'bg-neutral-50 text-neutral-600 border-neutral-200'
                     }`}
                   >
@@ -959,26 +954,26 @@ export default function LabaRugiPage(): React.JSX.Element {
       {/* ================================================================== */}
       {activeTab === 'kpi' && (
         <div className="space-y-4">
-          <div className="rounded-2xl bg-brand-plum text-brand-cream p-5 shadow-sm grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Target Omzet 2027</p>
+          <div className="rounded-2xl bg-gradient-to-br from-brand-gold/65 via-brand-cream to-brand-blue-soft/75 border border-brand-gold-stroke text-brand-plum p-5 shadow-xs grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-white/80 border border-brand-plum/10 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Target Omzet 2027</p>
               <p className="text-lg font-heading font-bold">Rp1.180.000.000</p>
-              <p className="text-[11px] text-brand-gold">Jan 27: Rp55 jt (Total) / Rp36,75 jt (Ads)</p>
+              <p className="text-[11px] text-neutral-600">Jan 27: Rp55 jt (Total) / Rp36,75 jt (Ads)</p>
             </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Budget Ads 2027</p>
+            <div className="rounded-xl bg-white/80 border border-brand-plum/10 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Budget Ads 2027</p>
               <p className="text-lg font-heading font-bold">Rp90.750.000</p>
-              <p className="text-[11px] text-brand-cream/75">50% Shopee • 28% TikTok • 22% Meta</p>
+              <p className="text-[11px] text-neutral-600">50% Shopee • 28% TikTok • 22% Meta</p>
             </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Target Video &amp; Live</p>
+            <div className="rounded-xl bg-white/80 border border-brand-plum/10 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Target Video &amp; Live</p>
               <p className="text-lg font-heading font-bold">420 Vid / 1.380 Jam</p>
-              <p className="text-[11px] text-brand-cream/75">Wajib jalan bareng iklan berbayar</p>
+              <p className="text-[11px] text-neutral-600">Wajib jalan bareng iklan berbayar</p>
             </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Proyeksi Laba 2027</p>
-              <p className="text-lg font-heading font-bold text-brand-gold">+Rp154.959.972</p>
-              <p className="text-[11px] text-brand-cream/75">Rebound dari -Rp36,66 jt (2026)</p>
+            <div className="rounded-xl bg-white/80 border border-brand-plum/10 p-3">
+              <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Proyeksi Laba 2027</p>
+              <p className="text-lg font-heading font-bold text-emerald-700">+Rp154.959.972</p>
+              <p className="text-[11px] text-neutral-600">Rebound dari -Rp36,66 jt (2026)</p>
             </div>
           </div>
 
@@ -1043,7 +1038,7 @@ export default function LabaRugiPage(): React.JSX.Element {
                       </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-brand-plum transition-all" style={{ width: `${omzetPct}%` }} />
+                      <div className="h-full bg-brand-blue-text transition-all" style={{ width: `${omzetPct}%` }} />
                     </div>
                   </div>
 

@@ -242,63 +242,63 @@ export default function KeuanganPage(): React.JSX.Element {
       </AdminPageHeader>
 
       {/* NERACA ASET RINGKAS */}
-      <section className="rounded-2xl bg-brand-plum text-brand-cream p-5 md:p-6 shadow-md space-y-4">
+      <section className="rounded-2xl bg-gradient-to-br from-brand-gold/65 via-brand-cream to-brand-blue-soft/75 border border-brand-gold-stroke text-brand-plum p-5 md:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
           <div>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-brand-cream/70 font-semibold">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-brand-blue-text font-semibold">
               Neraca Aset Real-Time
             </p>
-            <p className="text-2xl md:text-3xl font-heading font-semibold mt-1">
+            <p className="text-2xl md:text-3xl font-heading font-bold text-brand-plum mt-1">
               {formatIdr(bs.total_assets)}
             </p>
-            <p className="text-xs text-brand-cream/80 mt-0.5">
+            <p className="text-xs text-neutral-700 mt-0.5">
               Ekuitas Bersih (Aset − Sisa Pinjaman Ayah):{' '}
-              <span className="font-semibold text-brand-gold">{formatIdr(bs.net_equity)}</span>
+              <span className="font-bold text-emerald-700">{formatIdr(bs.net_equity)}</span>
             </p>
           </div>
           <div className="text-left sm:text-right">
-            <span className="inline-block text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/10 text-brand-cream">
+            <span className="inline-block text-[11px] font-semibold px-3 py-1 rounded-full bg-white/85 border border-brand-plum/15 text-brand-plum shadow-2xs">
               Sisa Pinjaman Ayah: {formatIdr(bs.total_loan_remaining)}
             </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2 border-t border-white/15">
-          <div className="rounded-xl bg-white/10 p-3">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Total Kas 3 Dompet</p>
-            <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_cash)}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-3 border-t border-brand-plum/10">
+          <div className="rounded-xl bg-white/85 border border-brand-plum/10 p-3">
+            <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Total Kas 3 Dompet</p>
+            <p className="text-sm font-bold text-brand-plum mt-1">{formatIdr(bs.total_cash)}</p>
           </div>
-          <div className="rounded-xl bg-white/10 p-3">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Stok Kain</p>
-            <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_fabric_value)}</p>
+          <div className="rounded-xl bg-white/85 border border-brand-plum/10 p-3">
+            <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Stok Kain</p>
+            <p className="text-sm font-bold text-brand-plum mt-1">{formatIdr(bs.total_fabric_value)}</p>
           </div>
-          <div className="rounded-xl bg-white/10 p-3">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Stok Baju (Grade A)</p>
-            <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_finished_goods_value)}</p>
+          <div className="rounded-xl bg-white/85 border border-brand-plum/10 p-3">
+            <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Stok Baju (Grade A)</p>
+            <p className="text-sm font-bold text-brand-plum mt-1">{formatIdr(bs.total_finished_goods_value)}</p>
           </div>
-          <div className="rounded-xl bg-white/10 p-3">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Deposit Makloon</p>
-            <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_vendor_deposits)}</p>
+          <div className="rounded-xl bg-white/85 border border-brand-plum/10 p-3">
+            <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Deposit Makloon</p>
+            <p className="text-sm font-bold text-brand-plum mt-1">{formatIdr(bs.total_vendor_deposits)}</p>
           </div>
-          <div className="rounded-xl bg-white/10 p-3 col-span-2 sm:col-span-1">
-            <p className="text-[10px] uppercase tracking-wider text-brand-cream/70">Deposit Event</p>
-            <p className="text-sm font-semibold mt-1">{formatIdr(bs.total_event_deposits)}</p>
+          <div className="rounded-xl bg-white/85 border border-brand-plum/10 p-3 col-span-2 sm:col-span-1">
+            <p className="text-[10px] uppercase tracking-wider text-brand-blue-text font-semibold">Deposit Event</p>
+            <p className="text-sm font-bold text-brand-plum mt-1">{formatIdr(bs.total_event_deposits)}</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-brand-cream/80">
-          <span className="text-brand-cream/65">Info Pcs Gudang (Non-Grade A dinilai Rp0 di Neraca):</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-brand-plum/10 text-[11px] text-neutral-700">
+          <span className="text-neutral-600">Info Pcs Gudang (Non-Grade A dinilai Rp0 di Neraca):</span>
           <div className="flex flex-wrap gap-2">
-            <span className="px-2 py-0.5 rounded-full bg-white/10">
-              Grade A: <strong className="text-white">{bs.total_grade_a_pcs} pcs</strong>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/85 border border-brand-plum/10 text-brand-plum">
+              Grade A: <strong>{bs.total_grade_a_pcs} pcs</strong>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200">
+            <span className="px-2.5 py-0.5 rounded-full bg-amber-100/80 border border-amber-200 text-amber-900">
               Reject (B): <strong>{bs.total_reject_pcs} pcs</strong>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-sky-400/20 text-sky-200">
+            <span className="px-2.5 py-0.5 rounded-full bg-sky-100/80 border border-sky-200 text-sky-900">
               Sample: <strong>{bs.total_sample_pcs} pcs</strong>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-pink-400/20 text-pink-200">
+            <span className="px-2.5 py-0.5 rounded-full bg-pink-100/80 border border-pink-200 text-pink-900">
               Display: <strong>{bs.total_display_pcs} pcs</strong>
             </span>
           </div>
@@ -395,7 +395,7 @@ export default function KeuanganPage(): React.JSX.Element {
                 onClick={() => handleTypeChange(t.id)}
                 className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                   entryType === t.id
-                    ? 'bg-brand-plum text-brand-cream border-brand-plum'
+                    ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-xs'
                     : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-brand-cream/60'
                 }`}
               >
@@ -581,7 +581,7 @@ export default function KeuanganPage(): React.JSX.Element {
                       </div>
                       <div className="h-2 w-full rounded-full bg-neutral-100 overflow-hidden">
                         <div
-                          className={`h-full transition-all ${over ? 'bg-red-500' : 'bg-brand-plum'}`}
+                          className={`h-full transition-all ${over ? 'bg-red-500' : 'bg-brand-blue-text'}`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
