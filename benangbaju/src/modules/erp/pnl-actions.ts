@@ -3,7 +3,13 @@
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import { DEFAULT_AVG_HPP } from './parsers'
-import { getErpDb, revalidateStorefrontStockCache, wrapErpDbError } from './server-db'
+import {
+  getErpDb,
+  notifyRestockIfRecovered,
+  revalidateStorefrontStockCache,
+  wrapErpDbError,
+} from './server-db'
+import { getTodayWib } from './utils'
 import type {
   ConsolidatedMonthlyPnl,
   DmMonthlyTarget,
@@ -36,7 +42,7 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       .select(
         'id, subtotal, discount_amount, payment_fee, status, created_at, order_items(quantity, product_variants(hpp_cost))'
       )
-      .gte('created_at', '2027-01-01T00:00:00Z')
+      .gte('created_at', '2026-12-31T17:00:00Z')
       .in('status', PAID_WEB_STATUSES),
     db
       .from('offline_sales')
@@ -93,8 +99,8 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
   type LiveBucket = { qty: number; gross: number; fee: number; net: number; hpp: number }
   const liveWebByMonth = new Map<string, LiveBucket>()
   for (const o of webOrdersRes.data || []) {
-    const ym = String(o.created_at || '').slice(0, 7)
-    if (!ym) continue
+    const ym = o.created_at ? getTodayWib(new Date(o.created_at)).slice(0, 7) : ''
+    if (!ym || ym < '2027-01') continue
     const gross = Math.max(0, Number(o.subtotal || 0) - Number(o.discount_amount || 0))
     const fee = Math.max(0, Number(o.payment_fee || 0))
     const net = Math.max(0, gross - fee)
@@ -707,6 +713,7 @@ export async function createReturnLossLogAction(
     })
     if (restockBucket === 'grade_a') {
       revalidateStorefrontStockCache()
+      await notifyRestockIfRecovered(parsed.variant_id, qtyBefore, qtyAfter)
     }
   }
 

@@ -6,6 +6,7 @@ import {
   BUCKET_COLUMN_MAP,
   fetchErpVariants,
   getErpDb,
+  notifyRestockIfRecovered,
   revalidateStorefrontStockCache,
   wrapErpDbError,
 } from './server-db'
@@ -50,6 +51,7 @@ const finalizeSoSchema = z.object({
         physical_sample: z.number().int().nonnegative().default(0),
         physical_display: z.number().int().nonnegative().default(0),
         unit_hpp: z.number().nonnegative(),
+        exclude_from_asset: z.boolean().optional(),
       })
     )
     .min(1),
@@ -69,12 +71,15 @@ export async function finalizeStockOpnameAction(
   let totalDiffValue = 0
 
   const itemRows = parsed.items.map((it) => {
+    const isExcluded = Boolean(it.exclude_from_asset)
     const diff = it.physical_stock - it.system_stock
-    const diffVal = Math.round(diff * it.unit_hpp)
-    totalPhysical += it.physical_stock
-    totalDiffQty += diff
-    totalAssetValue += Math.round(it.physical_stock * it.unit_hpp)
-    totalDiffValue += diffVal
+    const diffVal = isExcluded ? 0 : Math.round(diff * it.unit_hpp)
+    if (!isExcluded) {
+      totalPhysical += it.physical_stock
+      totalDiffQty += diff
+      totalAssetValue += Math.round(it.physical_stock * it.unit_hpp)
+      totalDiffValue += diffVal
+    }
     return {
       variant_id: it.variant_id,
       sku: it.sku,
@@ -88,6 +93,7 @@ export async function finalizeStockOpnameAction(
       diff_qty: diff,
       unit_hpp: Math.round(it.unit_hpp),
       diff_value: diffVal,
+      exclude_from_asset: isExcluded,
     }
   })
 
@@ -111,7 +117,23 @@ export async function finalizeStockOpnameAction(
 
   await db
     .from('stock_opname_items')
-    .insert(itemRows.map((r) => ({ ...r, opname_id: opname.id })))
+    .insert(
+      itemRows.map((r) => ({
+        opname_id: opname.id,
+        variant_id: r.variant_id,
+        sku: r.sku,
+        product_name: r.product_name,
+        variant_name: r.variant_name,
+        system_stock: r.system_stock,
+        physical_stock: r.physical_stock,
+        physical_reject: r.physical_reject,
+        physical_sample: r.physical_sample,
+        physical_display: r.physical_display,
+        diff_qty: r.diff_qty,
+        unit_hpp: r.unit_hpp,
+        diff_value: r.diff_value,
+      }))
+    )
 
   let anyGradeAChanged = false
   for (const r of itemRows) {
@@ -123,6 +145,7 @@ export async function finalizeStockOpnameAction(
         stock_sample: r.physical_sample,
         stock_display: r.physical_display,
         hpp_cost: r.unit_hpp,
+        exclude_from_asset: r.exclude_from_asset,
       })
       .eq('id', r.variant_id)
 
@@ -137,6 +160,7 @@ export async function finalizeStockOpnameAction(
         note: `Stock Opname ${opnameCode} (Grade A: ${r.physical_stock}, Reject: ${r.physical_reject}, Sample: ${r.physical_sample}, Display: ${r.physical_display})`,
         created_by: user.id,
       })
+      await notifyRestockIfRecovered(r.variant_id, r.system_stock, r.physical_stock)
     }
   }
 
@@ -217,6 +241,9 @@ export async function transferStockBucketAction(
 
   if (touchesGradeA) {
     revalidateStorefrontStockCache()
+    if (parsed.to_bucket === 'grade_a') {
+      await notifyRestockIfRecovered(parsed.variant_id, toBefore, toAfter)
+    }
   }
 
   return { variant_id: parsed.variant_id, qty: parsed.qty }

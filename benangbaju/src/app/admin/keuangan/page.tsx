@@ -87,6 +87,7 @@ export default function KeuanganPage(): React.JSX.Element {
     }
     try {
       const isRepayment = entryType === 'out' && category === 'Pelunasan Pinjaman Ayah'
+      const isDisbursement = entryType === 'in' && category === 'Modal Pinjaman Ayah'
       await createEntry.mutateAsync({
         entry_date: entryDate,
         entry_type: entryType,
@@ -94,7 +95,7 @@ export default function KeuanganPage(): React.JSX.Element {
         target_wallet_id: entryType === 'transfer' ? effectiveTargetWalletId : null,
         category,
         amount: numAmount,
-        loan_id: (linkLoan || isRepayment) && primaryLoan ? primaryLoan.id : null,
+        loan_id: (linkLoan || isRepayment || isDisbursement) && primaryLoan ? primaryLoan.id : null,
         loan_bucket: linkLoan && !isRepayment && entryType === 'out' ? loanBucket : null,
         description: description.trim(),
       })
@@ -146,11 +147,13 @@ export default function KeuanganPage(): React.JSX.Element {
       ['Deposit Makloon Mengendap', String(data.balanceSheet.total_vendor_deposits)],
       ['Deposit Event Ditahan', String(data.balanceSheet.total_event_deposits)],
       ['TOTAL ASET', String(data.balanceSheet.total_assets)],
-      ['Sisa Pinjaman Modal Ayah (0% Bunga)', String(data.balanceSheet.total_loan_remaining)],
+      ['Sisa Kewajiban Pinjaman Cair (0% Bunga)', String(data.balanceSheet.total_loan_remaining)],
+      ['Plafon Rencana Pinjaman Ayah', String(data.balanceSheet.total_loan_plafon)],
       ['EKUITAS BERSIH', String(data.balanceSheet.net_equity)],
       [],
       ['INFO JUMLAH PCS STOK (NON-ASET DINILAI RP0)', 'QTY (PCS)'],
-      ['Stok Jualan Grade A (Masuk Neraca)', String(data.balanceSheet.total_grade_a_pcs)],
+      ['Stok Fisik Jualan Grade A (Masuk Neraca)', String(data.balanceSheet.total_grade_a_pcs)],
+      ['Kuota Non-Fisik / Jasa Web (Dikecualikan dari Neraca)', String(data.balanceSheet.total_excluded_virtual_pcs)],
       ['Stok Reject / Grade B (Nilai Buku Rp0)', String(data.balanceSheet.total_reject_pcs)],
       ['Stok Sample / Foto (Nilai Buku Rp0)', String(data.balanceSheet.total_sample_pcs)],
       ['Stok Display / Live (Nilai Buku Rp0)', String(data.balanceSheet.total_display_pcs)],
@@ -216,9 +219,13 @@ export default function KeuanganPage(): React.JSX.Element {
   }
 
   const bs = data.balanceSheet
+  const activeLoanLiabilityBase =
+    primaryLoan && primaryLoan.disbursed_amount > 0
+      ? primaryLoan.disbursed_amount
+      : primaryLoan?.principal_amount || 0
   const repaidPct =
-    primaryLoan && primaryLoan.principal_amount > 0
-      ? Math.min(100, Math.round((primaryLoan.repaid_amount / primaryLoan.principal_amount) * 100))
+    primaryLoan && activeLoanLiabilityBase > 0
+      ? Math.min(100, Math.round((primaryLoan.repaid_amount / activeLoanLiabilityBase) * 100))
       : 0
 
   return (
@@ -256,7 +263,10 @@ export default function KeuanganPage(): React.JSX.Element {
           </div>
           <div className="text-left sm:text-right">
             <span className="inline-block text-[11px] font-semibold px-3 py-1 rounded-full bg-white/85 border border-brand-plum/15 text-brand-plum shadow-2xs">
-              Sisa Pinjaman Ayah: {formatIdr(bs.total_loan_remaining)}
+              Sisa Pinjaman Cair: {formatIdr(bs.total_loan_remaining)}
+              {bs.total_loan_plafon > bs.total_loan_remaining
+                ? ` (Plafon ${formatIdr(bs.total_loan_plafon)})`
+                : ''}
             </span>
           </div>
         </div>
@@ -288,8 +298,13 @@ export default function KeuanganPage(): React.JSX.Element {
           <span className="text-neutral-600">Info Pcs Gudang (Non-Grade A dinilai Rp0 di Neraca):</span>
           <div className="flex flex-wrap gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-white/85 border border-brand-plum/10 text-brand-plum">
-              Grade A: <strong>{bs.total_grade_a_pcs} pcs</strong>
+              Grade A Fisik: <strong>{bs.total_grade_a_pcs} pcs</strong>
             </span>
+            {bs.total_excluded_virtual_pcs > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-600">
+                Non-Fisik/Jasa: <strong>{bs.total_excluded_virtual_pcs} slot (Rp0)</strong>
+              </span>
+            )}
             <span className="px-2.5 py-0.5 rounded-full bg-amber-100/80 border border-amber-200 text-amber-900">
               Reject (B): <strong>{bs.total_reject_pcs} pcs</strong>
             </span>
@@ -546,10 +561,16 @@ export default function KeuanganPage(): React.JSX.Element {
           {primaryLoan ? (
             <>
               <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-4 space-y-2">
-                <div className="flex justify-between text-xs">
-                  <span className="text-neutral-600">Progres Pelunasan ke Ayah</span>
-                  <span className="font-semibold text-brand-plum">
-                    {formatIdr(primaryLoan.repaid_amount)} / {formatIdr(primaryLoan.principal_amount)} ({repaidPct}%)
+                <div className="flex flex-wrap justify-between gap-2 text-xs">
+                  <span className="text-neutral-600">
+                    Dana Cair Masuk Kas:{' '}
+                    <strong className="text-brand-plum">
+                      {formatIdr(primaryLoan.disbursed_amount)}
+                    </strong>{' '}
+                    / Plafon {formatIdr(primaryLoan.principal_amount)}
+                  </span>
+                  <span className="font-semibold text-emerald-700">
+                    Sudah Dilunasi: {formatIdr(primaryLoan.repaid_amount)} ({repaidPct}%)
                   </span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-neutral-200 overflow-hidden">
@@ -559,8 +580,7 @@ export default function KeuanganPage(): React.JSX.Element {
                   />
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Tip: Catat mutasi <strong>Kas Keluar</strong> dengan kategori{' '}
-                  <strong>Pelunasan Pinjaman Ayah</strong> untuk otomatis menambah progres pelunasan ini.
+                  Tip: Catat <strong>Kas Masuk → Modal Pinjaman Ayah</strong> saat dana dari Ayah cair ke rekening (otomatis menambah kewajiban Neraca sesuai nominal yang benar-benar masuk), dan <strong>Kas Keluar → Pelunasan Pinjaman Ayah</strong> saat mengembalikan modal.
                 </p>
               </div>
 

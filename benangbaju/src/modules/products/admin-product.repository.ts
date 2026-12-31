@@ -289,6 +289,7 @@ export class AdminProductRepository {
     let query = supabase.from('product_variants').select(
       `
         id, product_id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my, is_active,
+        product_variant_attrs (attr_name, attr_value),
         products!inner (
           id, name, slug, is_active,
           categories (name)

@@ -9,11 +9,19 @@ import {
 
 describe('Work Tracker Utilities', () => {
   it('generates canonical period keys for daily, weekly, monthly, and yearly', () => {
-    const sample = new Date(2027, 0, 5) // Tue, 5 Jan 2027 (ISO Week 01)
+    const sample = new Date('2027-01-05T05:00:00.000Z') // Tue, 5 Jan 2027 12:00 WIB (ISO Week 01)
     expect(getPeriodKey('daily', sample)).toBe('2027-01-05')
     expect(getPeriodKey('weekly', sample)).toBe('2027-W01')
     expect(getPeriodKey('monthly', sample)).toBe('2027-01')
     expect(getPeriodKey('yearly', sample)).toBe('2027')
+  })
+
+  it('uses Asia/Jakarta WIB timezone so 00:00-07:00 WIB on Jan 1 2027 resolves to 2027-01-01', () => {
+    // 2026-12-31 23:39 UTC === 2027-01-01 06:39 WIB
+    const earlyJan1Wib = new Date('2026-12-31T23:39:00.000Z')
+    expect(getPeriodKey('daily', earlyJan1Wib)).toBe('2027-01-01')
+    expect(getPeriodKey('monthly', earlyJan1Wib)).toBe('2027-01')
+    expect(getPeriodKey('yearly', earlyJan1Wib)).toBe('2027')
   })
 
   it('shifts period keys forward and backward cleanly across boundaries', () => {

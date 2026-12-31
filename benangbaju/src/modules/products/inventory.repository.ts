@@ -25,7 +25,9 @@ export async function checkAndDispatchStockNotifications(
 
     let query = dbClient
       .from('stock_notifications')
-      .select('id, user_id, market, product_variants(name, products(name, slug))')
+      .select(
+        'id, user_id, market, product_variants(name, sku, product_variant_attrs(attr_name, attr_value), products(name, slug))'
+      )
       .eq('variant_id', variantId)
       .eq('is_notified', false)
 
@@ -37,15 +39,17 @@ export async function checkAndDispatchStockNotifications(
 
     if (!pending || pending.length === 0) return
 
+    const { formatVariantDisplayName } = await import('@/modules/erp/server-db')
     const nowIso = new Date().toISOString()
     const notificationInserts = pending.map((item) => {
       const isMY = item.market === 'MY'
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const variantName = (item.product_variants as any)?.name || (isMY ? 'Variant' : 'Varian')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const productName = (item.product_variants as any)?.products?.name || (isMY ? 'Product' : 'Produk')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const productSlug = (item.product_variants as any)?.products?.slug || ''
+      const pv = item.product_variants as any
+      const variantName =
+        formatVariantDisplayName(pv?.name, pv?.sku, pv?.product_variant_attrs) ||
+        (isMY ? 'Variant' : 'Varian')
+      const productName = pv?.products?.name || (isMY ? 'Product' : 'Produk')
+      const productSlug = pv?.products?.slug || ''
 
       return {
         user_id: item.user_id,

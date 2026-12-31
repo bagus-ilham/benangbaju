@@ -72,10 +72,26 @@ const MONTH_ID = [
 const DAY_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
 
 /**
- * Computes ISO week year & week number (Monday-based).
+ * Extracts year, month (1-12), and day (1-31) strictly in Asia/Jakarta (WIB, UTC+7)
+ * so SSR on UTC servers between 00:00–07:00 WIB never rolls back to yesterday!
+ */
+function getWibDateParts(date: Date): { year: number; month: number; day: number } {
+  const formatted = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+  const [y, m, d] = formatted.split('-').map(Number)
+  return { year: y || 2027, month: m || 1, day: d || 1 }
+}
+
+/**
+ * Computes ISO week year & week number (Monday-based) in WIB.
  */
 export function getIsoWeek(date: Date): { year: number; week: number } {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const { year, month, day } = getWibDateParts(date)
+  const d = new Date(Date.UTC(year, month - 1, day))
   const dayNum = d.getUTCDay() || 7
   d.setUTCDate(d.getUTCDate() + 4 - dayNum)
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
@@ -84,16 +100,16 @@ export function getIsoWeek(date: Date): { year: number; week: number } {
 }
 
 /**
- * Returns the canonical period_key for a given cadence & Date.
+ * Returns the canonical period_key for a given cadence & Date (in WIB).
  */
 export function getPeriodKey(cadence: TrackerCadence, date: Date = new Date()): string {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
+  const { year, month, day } = getWibDateParts(date)
+  const m = String(month).padStart(2, '0')
+  const d = String(day).padStart(2, '0')
 
-  if (cadence === 'daily') return `${y}-${m}-${d}`
-  if (cadence === 'monthly') return `${y}-${m}`
-  if (cadence === 'yearly') return String(y)
+  if (cadence === 'daily') return `${year}-${m}-${d}`
+  if (cadence === 'monthly') return `${year}-${m}`
+  if (cadence === 'yearly') return String(year)
   const iso = getIsoWeek(date)
   return `${iso.year}-W${String(iso.week).padStart(2, '0')}`
 }

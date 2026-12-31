@@ -1,6 +1,7 @@
 'use server'
 
 import { requireAdmin } from '@/lib/auth-guard'
+import { formatVariantDisplayName } from '@/modules/erp/server-db'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { parseOneToOne, parseOneToMany } from '@/shared/utils/supabase-parser'
 
@@ -65,7 +66,7 @@ const mapLowStockVariants = (data: unknown[]): LowStockVariant[] => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return data.map((v: any) => ({
     id: v.id,
-    name: v.name,
+    name: formatVariantDisplayName(v.name, v.sku, v.product_variant_attrs),
     sku: v.sku,
     stock: v.stock,
     products: extractProduct(v.products),
@@ -108,10 +109,11 @@ export async function getAdminDashboardStatsAction(): Promise<AdminDashboardData
         .in('status', ['processing', 'shipped']),
       supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'completed'),
       supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'customer'),
-      supabase
-        .from('product_variants')
-        .select('id, name, sku, stock, products(name)')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase.from('product_variants') as any)
+        .select('id, name, sku, stock, products(name), product_variant_attrs(attr_name, attr_value)')
         .eq('is_active', true)
+        .eq('exclude_from_asset', false)
         .lt('stock', LOW_STOCK_THRESHOLD)
         .order('stock', { ascending: true })
         .limit(LOW_STOCK_LIMIT),

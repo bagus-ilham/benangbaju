@@ -46,7 +46,11 @@ export function useAdminCreateProduct(): UseMutationResult<
       return adminCreateProductAction(productData, variants, images, links, collectionIds)
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['products', 'dashboard'], ['products', 'homepage-data'])
+      invalidateAdminQueries(
+        queryClient,
+        ['products', 'variants', 'dashboard', 'erp'],
+        ['products', 'homepage-data']
+      )
     },
   })
 }
@@ -79,7 +83,7 @@ export function useAdminUpdateProduct(): UseMutationResult<
     onSuccess: (data, variables) => {
       invalidateAdminQueries(
         queryClient,
-        ['products', 'product-edit', 'dashboard'],
+        ['products', 'product-edit', 'variants', 'dashboard', 'erp'],
         ['products', 'homepage-data']
       )
       if (variables?.productId) {
@@ -104,7 +108,11 @@ export function useAdminDeleteProduct(): UseMutationResult<
       return { success: true }
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['products', 'dashboard'], ['products', 'homepage-data'])
+      invalidateAdminQueries(
+        queryClient,
+        ['products', 'variants', 'dashboard', 'erp'],
+        ['products', 'homepage-data']
+      )
     },
   })
 }
@@ -121,7 +129,11 @@ export function useAdminUpdateProductActiveStatus(): UseMutationResult<
       await updateProductActiveStatusAction(productId, isActive)
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['products'], ['products', 'homepage-data'])
+      invalidateAdminQueries(
+        queryClient,
+        ['products', 'variants', 'erp'],
+        ['products', 'homepage-data']
+      )
       queryClient.invalidateQueries({ queryKey: ['products'] })
       queryClient.invalidateQueries({ queryKey: ['product'] })
     },
@@ -140,7 +152,11 @@ export function useAdminUpdateProductFeaturedStatus(): UseMutationResult<
       await updateProductFeaturedStatusAction(productId, isFeatured)
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['products'], ['products', 'homepage-data'])
+      invalidateAdminQueries(
+        queryClient,
+        ['products', 'variants', 'erp'],
+        ['products', 'homepage-data']
+      )
       queryClient.invalidateQueries({ queryKey: ['products'] })
       queryClient.invalidateQueries({ queryKey: ['product'] })
     },

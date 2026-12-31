@@ -242,14 +242,17 @@ export class AdminProductService {
 
       if (!data) return paginated([], page, limit, 0)
 
+      const { formatVariantDisplayName } = await import('@/modules/erp/server-db')
       const variants: AdminVariantListItem[] = data.map((v) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const prod = (v as any).products
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const attrs = (v as any).product_variant_attrs
         return {
           id: v.id,
           product_id: v.product_id,
           sku: v.sku,
-          name: v.name,
+          name: formatVariantDisplayName(v.name, v.sku, attrs),
           price: Number(v.price),
           compare_price: v.compare_price ? Number(v.compare_price) : null,
           price_myr: v.price_myr != null ? Number(v.price_myr) : null,

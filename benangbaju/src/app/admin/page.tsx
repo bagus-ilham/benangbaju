@@ -1,7 +1,9 @@
 'use client'
 
 import React, { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAdminDashboardStats } from '@/app/admin/hooks/useAdmin'
+import { invalidateAdminQueries } from '@/shared/hooks/invalidation'
 import type { LowStockVariant, RecentOrder, RecentActivityLog } from '@/modules/analytics/actions'
 import { adminQuickUpdateVariantStockAction } from '@/modules/products/actions'
 import {
@@ -16,6 +18,7 @@ import {
 import toast from 'react-hot-toast'
 
 export default function AdminDashboardPage(): React.JSX.Element {
+  const queryClient = useQueryClient()
   const { data: stats, isLoading, isError, refetch } = useAdminDashboardStats()
   const [updatingStockId, setUpdatingStockId] = useState<string | null>(null)
   const [newStockVal, setNewStockVal] = useState<number>(0)
@@ -28,6 +31,7 @@ export default function AdminDashboardPage(): React.JSX.Element {
   const handleSaveStock = async (variantId: string) => {
     try {
       await adminQuickUpdateVariantStockAction(variantId, newStockVal)
+      invalidateAdminQueries(queryClient, ['dashboard', 'variants', 'products', 'erp'])
       toast.success('Stok berhasil diperbarui')
       refetch()
     } catch (err) {

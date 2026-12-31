@@ -49,40 +49,62 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
 
   const loanBucketUsage: Record<string, number> = {}
   const loanRepaidMap: Record<string, number> = {}
+  const loanDisbursedMap: Record<string, number> = {}
+  let unlinkedModalAyahDisbursed = 0
   let totalIn = 0
   let totalOut = 0
 
   for (const e of allAggEntriesRes.data || []) {
     const amt = Number(e.amount || 0)
-    if (e.entry_type === 'in') totalIn += amt
+    if (e.entry_type === 'in') {
+      totalIn += amt
+      if (e.category === 'Modal Pinjaman Ayah') {
+        if (e.loan_id) {
+          loanDisbursedMap[e.loan_id] = (loanDisbursedMap[e.loan_id] || 0) + amt
+        } else {
+          unlinkedModalAyahDisbursed += amt
+        }
+      }
+    }
     if (e.entry_type === 'out') {
       totalOut += amt
       if (e.loan_bucket) {
         loanBucketUsage[e.loan_bucket] = (loanBucketUsage[e.loan_bucket] || 0) + amt
       }
-      if (e.loan_id && e.category === 'Pelunasan Pinjaman Ayah') {
-        loanRepaidMap[e.loan_id] = (loanRepaidMap[e.loan_id] || 0) + amt
+      if (e.category === 'Pelunasan Pinjaman Ayah') {
+        if (e.loan_id) {
+          loanRepaidMap[e.loan_id] = (loanRepaidMap[e.loan_id] || 0) + amt
+        } else if (loansRes.data?.[0]?.id) {
+          const primaryId = loansRes.data[0].id
+          loanRepaidMap[primaryId] = (loanRepaidMap[primaryId] || 0) + amt
+        }
       }
     }
   }
 
-  const loans: InvestorLoan[] = (loansRes.data || []).map((l) => {
+  const loans: InvestorLoan[] = (loansRes.data || []).map((l, idx) => {
     const repaid = loanRepaidMap[l.id] ?? Number(l.repaid_amount || 0)
+    const disbursed =
+      (loanDisbursedMap[l.id] || 0) + (idx === 0 ? unlinkedModalAyahDisbursed : 0)
     return {
       ...l,
       principal_amount: Number(l.principal_amount || 0),
+      disbursed_amount: disbursed,
       repaid_amount: repaid,
       interest_rate: Number(l.interest_rate || 0),
       allocations: Array.isArray(l.allocations) ? l.allocations : [],
     }
   })
 
+  const physicalVariants = variants.filter((v) => !v.exclude_from_asset)
+  const excludedVirtualVariants = variants.filter((v) => v.exclude_from_asset)
+
   const total_cash = wallets.reduce((acc, w) => acc + Number(w.current_balance || 0), 0)
   const total_fabric_value = (fabricsRes.data || []).reduce(
     (acc, f) => acc + Math.round(Number(f.remaining_meters || 0) * Number(f.cost_per_meter || 0)),
     0
   )
-  const total_finished_goods_value = variants.reduce(
+  const total_finished_goods_value = physicalVariants.reduce(
     (acc, v) => acc + Math.max(0, v.stock) * v.hpp_cost,
     0
   )
@@ -100,15 +122,21 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
     total_finished_goods_value +
     total_vendor_deposits +
     total_event_deposits
+  // Actual Balance Sheet liability ONLY counts cash actually disbursed into wallets minus repayments!
   const total_loan_remaining = loans.reduce(
-    (acc, l) => acc + Math.max(0, l.principal_amount - l.repaid_amount),
+    (acc, l) => acc + Math.max(0, l.disbursed_amount - l.repaid_amount),
     0
   )
+  const total_loan_plafon = loans.reduce((acc, l) => acc + l.principal_amount, 0)
 
-  const total_grade_a_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0)
-  const total_reject_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_reject), 0)
-  const total_sample_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_sample), 0)
-  const total_display_pcs = variants.reduce((acc, v) => acc + Math.max(0, v.stock_display), 0)
+  const total_grade_a_pcs = physicalVariants.reduce((acc, v) => acc + Math.max(0, v.stock), 0)
+  const total_excluded_virtual_pcs = excludedVirtualVariants.reduce(
+    (acc, v) => acc + Math.max(0, v.stock),
+    0
+  )
+  const total_reject_pcs = physicalVariants.reduce((acc, v) => acc + Math.max(0, v.stock_reject), 0)
+  const total_sample_pcs = physicalVariants.reduce((acc, v) => acc + Math.max(0, v.stock_sample), 0)
+  const total_display_pcs = physicalVariants.reduce((acc, v) => acc + Math.max(0, v.stock_display), 0)
 
   return {
     wallets,
@@ -123,8 +151,10 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
       total_event_deposits,
       total_assets,
       total_loan_remaining,
+      total_loan_plafon,
       net_equity: total_assets - total_loan_remaining,
       total_grade_a_pcs,
+      total_excluded_virtual_pcs,
       total_reject_pcs,
       total_sample_pcs,
       total_display_pcs,

@@ -32,6 +32,7 @@ export default function StockOpnamePage(): React.JSX.Element {
   const [sampleMap, setSampleMap] = useState<Record<string, string>>({})
   const [displayMap, setDisplayMap] = useState<Record<string, string>>({})
   const [hppMap, setHppMap] = useState<Record<string, string>>({})
+  const [excludeMap, setExcludeMap] = useState<Record<string, boolean>>({})
 
   // Transfer Bucket Modal state
   const [showTransferModal, setShowTransferModal] = useState(false)
@@ -56,13 +57,15 @@ export default function StockOpnamePage(): React.JSX.Element {
         displayMap[v.id] !== undefined ? Math.max(0, Math.round(Number(displayMap[v.id]) || 0)) : v.stock_display
       const hpp =
         hppMap[v.id] !== undefined ? Math.max(0, Math.round(Number(hppMap[v.id]) || 0)) : v.hpp_cost
+      const isExcluded = excludeMap[v.id] !== undefined ? excludeMap[v.id] : v.exclude_from_asset
       const diff = physical - v.stock
       const anyBucketChanged =
         diff !== 0 ||
         physicalReject !== v.stock_reject ||
         physicalSample !== v.stock_sample ||
         physicalDisplay !== v.stock_display ||
-        hppMap[v.id] !== undefined
+        hppMap[v.id] !== undefined ||
+        isExcluded !== v.exclude_from_asset
 
       return {
         ...v,
@@ -71,13 +74,14 @@ export default function StockOpnamePage(): React.JSX.Element {
         physicalSample,
         physicalDisplay,
         hpp,
+        isExcluded,
         diff,
         anyBucketChanged,
-        // Balance Sheet ONLY values Grade A stock (Reject/Sample/Display tracked as separate pcs, Rp0 book value)
-        assetValue: physical * hpp,
+        // Balance Sheet ONLY values physical Grade A stock (virtual add-ons/PO slots & Reject/Sample/Display = Rp0)
+        assetValue: isExcluded ? 0 : physical * hpp,
       }
     })
-  }, [variants, physicalMap, rejectMap, sampleMap, displayMap, hppMap])
+  }, [variants, physicalMap, rejectMap, sampleMap, displayMap, hppMap, excludeMap])
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -95,17 +99,19 @@ export default function StockOpnamePage(): React.JSX.Element {
   const totals = useMemo(() => {
     return computedRows.reduce(
       (acc, r) => ({
-        gradeAQty: acc.gradeAQty + r.physical,
+        gradeAQty: acc.gradeAQty + (r.isExcluded ? 0 : r.physical),
+        excludedQty: acc.excludedQty + (r.isExcluded ? r.physical : 0),
         myQty: acc.myQty + (r.stock_my || 0),
         rejectQty: acc.rejectQty + r.physicalReject,
         sampleQty: acc.sampleQty + r.physicalSample,
         displayQty: acc.displayQty + r.physicalDisplay,
-        diffQty: acc.diffQty + r.diff,
+        diffQty: acc.diffQty + (r.isExcluded ? 0 : r.diff),
         assetValue: acc.assetValue + r.assetValue,
-        diffValue: acc.diffValue + r.diff * r.hpp,
+        diffValue: acc.diffValue + (r.isExcluded ? 0 : r.diff * r.hpp),
       }),
       {
         gradeAQty: 0,
+        excludedQty: 0,
         myQty: 0,
         rejectQty: 0,
         sampleQty: 0,
@@ -142,6 +148,7 @@ export default function StockOpnamePage(): React.JSX.Element {
           physical_sample: r.physicalSample,
           physical_display: r.physicalDisplay,
           unit_hpp: r.hpp,
+          exclude_from_asset: r.isExcluded,
         })),
       })
       toast.success(
@@ -152,6 +159,7 @@ export default function StockOpnamePage(): React.JSX.Element {
       setSampleMap({})
       setDisplayMap({})
       setHppMap({})
+      setExcludeMap({})
       setNotes('')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan Stock Opname')
@@ -242,8 +250,9 @@ export default function StockOpnamePage(): React.JSX.Element {
             {totals.gradeAQty.toLocaleString('id-ID')} pcs
           </p>
           <p className="text-[11px] text-neutral-500">
-            {computedRows.length} varian • Tampil di Web ID
-            {totals.myQty > 0 ? ` (Stok MY: ${totals.myQty} pcs)` : ''}
+            Fisik Gudang • Tampil di Web
+            {totals.myQty > 0 ? ` • MY: ${totals.myQty}` : ''}
+            {totals.excludedQty > 0 ? ` • ${totals.excludedQty} slot non-fisik dikecualikan` : ''}
           </p>
         </div>
         <div className="rounded-2xl border border-neutral-200 bg-white p-4">
@@ -390,15 +399,27 @@ export default function StockOpnamePage(): React.JSX.Element {
                   />
                 </div>
               </div>
-              <div>
-                <label className="block text-[10px] text-neutral-500">HPP / Pcs (Rp)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={hppMap[r.id] ?? String(r.hpp_cost)}
-                  onChange={(e) => setHppMap((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                  className="w-full rounded-lg border border-neutral-300 px-2 py-1 text-xs"
-                />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex-1">
+                  <label className="block text-[10px] text-neutral-500">HPP / Pcs (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={hppMap[r.id] ?? String(r.hpp_cost)}
+                    onChange={(e) => setHppMap((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                    className="w-full rounded-lg border border-neutral-300 px-2 py-1 text-xs"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[10px] text-neutral-600 pt-4 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={r.isExcluded}
+                    onChange={(e) =>
+                      setExcludeMap((prev) => ({ ...prev, [r.id]: e.target.checked }))
+                    }
+                  />
+                  <span>Non-Fisik / PO (Rp0)</span>
+                </label>
               </div>
             </div>
           ))}
@@ -418,12 +439,15 @@ export default function StockOpnamePage(): React.JSX.Element {
                 <th className="py-2.5 pr-2 w-20 text-sky-700">Sample</th>
                 <th className="py-2.5 pr-2 w-20 text-pink-700">Display</th>
                 <th className="py-2.5 pr-2 w-28">HPP / Pcs</th>
+                <th className="py-2.5 pr-2 text-center" title="Kecualikan slot jasa/kuota PO dari hitungan fisik gudang & Neraca Aset">
+                  Non-Fisik
+                </th>
                 <th className="py-2.5 text-right">Aset Grade A</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
               {filteredRows.map((r) => (
-                <tr key={r.id} className="hover:bg-neutral-50">
+                <tr key={r.id} className={`hover:bg-neutral-50 ${r.isExcluded ? 'opacity-60 bg-neutral-50/60' : ''}`}>
                   <td className="py-2.5 pr-3">
                     <span className="font-mono text-[11px] font-semibold text-brand-plum">{r.sku}</span>
                     <p className="text-neutral-700">{r.product_name}</p>
@@ -490,8 +514,23 @@ export default function StockOpnamePage(): React.JSX.Element {
                       className="w-full rounded-lg border border-neutral-300 px-2 py-1 text-xs"
                     />
                   </td>
+                  <td className="py-2.5 pr-2 text-center">
+                    <input
+                      type="checkbox"
+                      checked={r.isExcluded}
+                      onChange={(e) =>
+                        setExcludeMap((prev) => ({ ...prev, [r.id]: e.target.checked }))
+                      }
+                      title="Centang jika ini jasa Custom Size / promo Rp1 / slot kuota PO (bukan barang fisik di rak)"
+                      className="cursor-pointer"
+                    />
+                  </td>
                   <td className="py-2.5 text-right font-medium text-brand-plum">
-                    {formatIdr(r.assetValue)}
+                    {r.isExcluded ? (
+                      <span className="text-[10px] text-neutral-400">Non-Fisik (Rp0)</span>
+                    ) : (
+                      formatIdr(r.assetValue)
+                    )}
                   </td>
                 </tr>
               ))}

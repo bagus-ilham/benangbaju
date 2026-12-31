@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { formatVariantDisplayName } from '../server-db'
 import {
   convertPurchaseToMeters,
   calculateExpectedPcs,
@@ -153,6 +154,20 @@ describe('ERP Utilities', () => {
         ],
       })
       expect(hpps['zero-item']).toBe(0)
+    })
+  })
+
+  describe('formatVariantDisplayName', () => {
+    it('joins product_variant_attrs instead of generic "Warna" label', () => {
+      expect(
+        formatVariantDisplayName('Warna', 'BW S-M', [
+          { attr_name: 'Warna', attr_value: 'Broken White' },
+          { attr_name: 'Ukuran', attr_value: 'S-M' },
+        ])
+      ).toBe('Broken White • S-M')
+
+      expect(formatVariantDisplayName('Warna ', 'Dusty Brown', [])).toBe('Dusty Brown')
+      expect(formatVariantDisplayName('Custom Size', 'Lingkar Dada 100', [])).toBe('Custom Size')
     })
   })
 })

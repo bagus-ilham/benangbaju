@@ -23,6 +23,7 @@ export interface InvestorLoan {
   code: string
   lender_name: string
   principal_amount: number
+  disbursed_amount: number
   repaid_amount: number
   interest_rate: number
   target_wallet_code: string | null
@@ -63,9 +64,11 @@ export interface BalanceSheetSummary {
   total_event_deposits: number
   total_assets: number
   total_loan_remaining: number
+  total_loan_plafon: number
   net_equity: number
   // Separate pcs info (non-asset buckets valued at Rp0 in Balance Sheet)
   total_grade_a_pcs: number
+  total_excluded_virtual_pcs: number
   total_reject_pcs: number
   total_sample_pcs: number
   total_display_pcs: number
@@ -171,6 +174,7 @@ export interface ErpVariantOption {
   id: string
   product_id: string
   product_name: string
+  product_slug?: string
   sku: string
   variant_name: string
   price: number
@@ -183,6 +187,7 @@ export interface ErpVariantOption {
   fabric_consumption_m: number
   tailoring_cost: number
   accessories_cost: number
+  exclude_from_asset: boolean
   is_active: boolean
 }
 

@@ -5,6 +5,7 @@ import { requireAdmin } from '@/lib/auth-guard'
 import {
   fetchErpVariants,
   getErpDb,
+  notifyRestockIfRecovered,
   recalculateWalletBalances,
   revalidateStorefrontStockCache,
   wrapErpDbError,
@@ -469,6 +470,7 @@ export async function receiveProductionBatchAction(
           note: `Terima Produksi Makloon ${batch.batch_code} (+${deltaGood} pcs Grade A, HPP Rp${modelHpp.toLocaleString('id-ID')})`,
           created_by: user.id,
         })
+        await notifyRestockIfRecovered(item.variant_id, qtyBefore, qtyAfter)
         syncedPcs += deltaGood
       }
 
