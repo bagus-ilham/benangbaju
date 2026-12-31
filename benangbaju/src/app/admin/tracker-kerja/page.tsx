@@ -31,13 +31,14 @@ import {
   type WorkTrackerItem,
 } from '@/modules/erp/tracker-utils'
 import { formatIdr } from '@/modules/erp/utils'
+import { AdsTargetPanel } from './AdsTargetPanel'
 
 const CADENCES: TrackerCadence[] = ['daily', 'weekly', 'monthly', 'yearly']
 const CATEGORIES = Object.keys(CATEGORY_META) as TrackerCategory[]
 const CAL_CATEGORIES = Object.keys(CALENDAR_CATEGORY_META) as CalendarCategory[]
 const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
 
-type ViewMode = 'calendar' | 'tasks'
+type ViewMode = 'calendar' | 'ads' | 'tasks'
 
 export default function TrackerKerjaPage(): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('calendar')
@@ -351,24 +352,44 @@ export default function TrackerKerjaPage(): React.JSX.Element {
       </AdminPageHeader>
 
       {/* TOP MODE SWITCHER + 4 CADENCE CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <button
           type="button"
           onClick={() => setViewMode('calendar')}
-          className={`col-span-2 sm:col-span-1 text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
+          className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
             viewMode === 'calendar'
               ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-sm'
               : 'bg-white text-brand-plum border-neutral-200 hover:border-brand-blue-stroke'
           }`}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-1">
             <span className="text-xs font-heading font-bold uppercase tracking-wider">Kalender</span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-brand-plum">
-              {monthEvents.length} agenda
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-brand-plum">
+              {monthEvents.length}
             </span>
           </div>
-          <p className="text-[11px] text-neutral-600 mt-2">
+          <p className="text-[10px] text-neutral-600 mt-2 truncate">
             {formatPeriodLabel('monthly', calendarMonthYm)}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setViewMode('ads')}
+          className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
+            viewMode === 'ads'
+              ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-sm'
+              : 'bg-white text-brand-plum border-neutral-200 hover:border-brand-blue-stroke'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-xs font-heading font-bold uppercase tracking-wider">Target Ads</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
+              {data.monthAdsLogs.length} log
+            </span>
+          </div>
+          <p className="text-[10px] text-neutral-600 mt-2 truncate">
+            Harian / Mingguan / Bln
           </p>
         </button>
 
@@ -738,6 +759,18 @@ export default function TrackerKerjaPage(): React.JSX.Element {
             </div>
           </section>
         </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* VIEW 1B: TARGET & LOG ADS HARIAN / MINGGUAN / BULANAN */}
+      {/* ================================================================== */}
+      {viewMode === 'ads' && (
+        <AdsTargetPanel
+          monthYm={calendarMonthYm}
+          onChangeMonthYm={(ym) => setCalendarMonthYm(ym)}
+          monthlyTarget={monthlyTarget}
+          monthAdsLogs={data.monthAdsLogs}
+        />
       )}
 
       {/* ================================================================== */}

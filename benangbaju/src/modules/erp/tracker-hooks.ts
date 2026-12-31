@@ -7,6 +7,9 @@ import {
   createCalendarEventAction,
   toggleCalendarEventDoneAction,
   deleteCalendarEventAction,
+  upsertDailyAdsLogAction,
+  deleteDailyAdsLogAction,
+  syncMonthAdsLogsToPnlAction,
 } from './tracker-actions'
 import type { TrackerCadence } from './tracker-utils'
 
@@ -78,6 +81,36 @@ export function useDeleteCalendarEvent() {
     mutationFn: deleteCalendarEventAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useUpsertDailyAdsLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: upsertDailyAdsLogAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useDeleteDailyAdsLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteDailyAdsLogAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    },
+  })
+}
+
+export function useSyncMonthAdsLogsToPnl() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: syncMonthAdsLogsToPnlAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
     },
   })
 }

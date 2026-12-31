@@ -11,6 +11,7 @@ import {
   type WorkTrackerTemplate,
 } from './tracker-utils'
 import type { DmMonthlyTarget } from './types'
+import type { DailyAdsLog } from './ads-utils'
 
 function getErpDb(): SupabaseClient {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
@@ -43,6 +44,7 @@ export interface TrackerBoardData {
   monthlyTarget: DmMonthlyTarget | null
   allTargets2027: DmMonthlyTarget[]
   dailyDoneByDate: Record<string, { done: number; total: number }>
+  monthAdsLogs: DailyAdsLog[]
 }
 
 export async function getWorkTrackerBoardAction(
@@ -79,33 +81,39 @@ export async function getWorkTrackerBoardAction(
   const uniqueKeys = Array.from(new Set(Object.values(currentKeys)))
   const activeDailyDate = cadence === 'daily' ? periodKey : getPeriodKey('daily', now)
 
-  const [tplRes, logRes, monthDailyLogsRes, calMonthRes, calDayRes, dmRes] = await Promise.all([
-    db
-      .from('work_tracker_templates')
-      .select('*')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true }),
-    db.from('work_tracker_logs').select('*').in('period_key', uniqueKeys),
-    db
-      .from('work_tracker_logs')
-      .select('period_key, is_done')
-      .gte('period_key', monthStart)
-      .lte('period_key', monthEnd),
-    db
-      .from('calendar_events')
-      .select('*')
-      .gte('event_date', monthStart)
-      .lte('event_date', monthEnd)
-      .order('event_date', { ascending: true })
-      .order('created_at', { ascending: true }),
-    db
-      .from('calendar_events')
-      .select('*')
-      .eq('event_date', activeDailyDate)
-      .order('created_at', { ascending: true }),
-    db.from('dm_monthly_targets').select('*').order('period_ym', { ascending: true }),
-  ])
+  const [tplRes, logRes, monthDailyLogsRes, calMonthRes, calDayRes, dmRes, adsLogsRes] =
+    await Promise.all([
+      db
+        .from('work_tracker_templates')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      db.from('work_tracker_logs').select('*').in('period_key', uniqueKeys),
+      db
+        .from('work_tracker_logs')
+        .select('period_key, is_done')
+        .gte('period_key', monthStart)
+        .lte('period_key', monthEnd),
+      db
+        .from('calendar_events')
+        .select('*')
+        .gte('event_date', monthStart)
+        .lte('event_date', monthEnd)
+        .order('event_date', { ascending: true })
+        .order('created_at', { ascending: true }),
+      db
+        .from('calendar_events')
+        .select('*')
+        .eq('event_date', activeDailyDate)
+        .order('created_at', { ascending: true }),
+      db.from('dm_monthly_targets').select('*').order('period_ym', { ascending: true }),
+      db
+        .from('daily_ads_logs')
+        .select('*')
+        .eq('period_ym', activeMonthYm)
+        .order('log_date', { ascending: false }),
+    ])
 
   if (tplRes.error) wrapDbError(tplRes.error, 'Gagal memuat daftar tugas tracker')
   if (logRes.error) wrapDbError(logRes.error, 'Gagal memuat log progres tracker')
@@ -210,6 +218,14 @@ export async function getWorkTrackerBoardAction(
     allTargets2027.find((t) => t.period_ym === '2027-01') ||
     null
 
+  const monthAdsLogs: DailyAdsLog[] = (adsLogsRes.data || []).map((a) => ({
+    ...a,
+    spend_amount: Number(a.spend_amount || 0),
+    ad_revenue: Number(a.ad_revenue || 0),
+    total_channel_revenue: Number(a.total_channel_revenue || 0),
+    ctr_pct: a.ctr_pct != null ? Number(a.ctr_pct) : null,
+  }))
+
   return {
     cadence,
     periodKey,
@@ -221,6 +237,7 @@ export async function getWorkTrackerBoardAction(
     monthlyTarget,
     allTargets2027,
     dailyDoneByDate,
+    monthAdsLogs,
   }
 }
 
@@ -381,4 +398,107 @@ export async function deleteCalendarEventAction(eventId: string): Promise<void> 
   const db = getErpDb()
   const { error } = await db.from('calendar_events').delete().eq('id', eventId)
   if (error) wrapDbError(error, 'Gagal menghapus jadwal')
+}
+
+// ============================================================================
+// DAILY / WEEKLY / MONTHLY ADS TARGET & PERFORMANCE LOG ACTIONS
+// ============================================================================
+
+const upsertDailyAdsLogSchema = z.object({
+  log_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  channel: z.enum(['shopee_ads', 'tiktok_gmv', 'meta_cpas', 'meta_web']),
+  spend_amount: z.number().nonnegative(),
+  ad_revenue: z.number().nonnegative(),
+  total_channel_revenue: z.number().nonnegative().default(0),
+  ctr_pct: z.number().min(0).max(100).nullable().optional(),
+  notes: z.string().nullable().optional(),
+})
+
+export async function upsertDailyAdsLogAction(
+  input: z.infer<typeof upsertDailyAdsLogSchema>
+): Promise<void> {
+  const { user } = await requireAdmin()
+  const parsed = upsertDailyAdsLogSchema.parse(input)
+  const db = getErpDb()
+
+  const { error } = await db.from('daily_ads_logs').upsert(
+    {
+      log_date: parsed.log_date,
+      period_ym: parsed.log_date.slice(0, 7),
+      channel: parsed.channel,
+      spend_amount: Math.round(parsed.spend_amount),
+      ad_revenue: Math.round(parsed.ad_revenue),
+      total_channel_revenue: Math.round(parsed.total_channel_revenue),
+      ctr_pct: parsed.ctr_pct ?? null,
+      notes: parsed.notes?.trim() || null,
+      updated_by: user.id,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'log_date,channel' }
+  )
+  if (error) wrapDbError(error, 'Gagal menyimpan log iklan harian')
+}
+
+export async function deleteDailyAdsLogAction(id: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { error } = await db.from('daily_ads_logs').delete().eq('id', id)
+  if (error) wrapDbError(error, 'Gagal menghapus log iklan')
+}
+
+export async function syncMonthAdsLogsToPnlAction(
+  periodYm: string
+): Promise<{ shopee: number; tiktok: number; metaCpas: number; metaWeb: number }> {
+  const { user } = await requireAdmin()
+  const db = getErpDb()
+
+  const { data: rows, error } = await db
+    .from('daily_ads_logs')
+    .select('channel, spend_amount')
+    .eq('period_ym', periodYm)
+  if (error) wrapDbError(error, 'Gagal membaca log iklan bulanan')
+
+  let shopee = 0
+  let tiktok = 0
+  let metaCpas = 0
+  let metaWeb = 0
+  for (const r of rows || []) {
+    const amt = Number(r.spend_amount || 0)
+    if (r.channel === 'shopee_ads') shopee += amt
+    else if (r.channel === 'tiktok_gmv') tiktok += amt
+    else if (r.channel === 'meta_cpas') metaCpas += amt
+    else if (r.channel === 'meta_web') metaWeb += amt
+  }
+
+  const { data: existing } = await db
+    .from('monthly_ads_opex')
+    .select('*')
+    .eq('period_ym', periodYm)
+    .maybeSingle()
+
+  const { error: uErr } = await db.from('monthly_ads_opex').upsert(
+    {
+      period_ym: periodYm,
+      shopee_ads: shopee > 0 ? shopee : Number(existing?.shopee_ads || 0),
+      tiktok_gmv_ads: tiktok > 0 ? tiktok : Number(existing?.tiktok_gmv_ads || 0),
+      meta_ads_cpas: metaCpas > 0 ? metaCpas : Number(existing?.meta_ads_cpas || 0),
+      meta_ads_regular: metaWeb > 0 ? metaWeb : Number(existing?.meta_ads_regular || 0),
+      kol_external_ads: Number(existing?.kol_external_ads || 0),
+      sample_affiliate_cost: Number(existing?.sample_affiliate_cost || 0),
+      salaries_bonus: Number(existing?.salaries_bonus || 0),
+      asset_capex: Number(existing?.asset_capex || 0),
+      utilities_internet: Number(existing?.utilities_internet || 0),
+      packaging_extra: Number(existing?.packaging_extra || 0),
+      content_software: Number(existing?.content_software || 0),
+      event_transport: Number(existing?.event_transport || 0),
+      tax_other: Number(existing?.tax_other || 0),
+      shrinkage_override: Number(existing?.shrinkage_override || 0),
+      updated_by: user.id,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'period_ym' }
+  )
+  if (uErr) wrapDbError(uErr, 'Gagal sinkronisasi spend iklan ke P&L')
+
+  return { shopee, tiktok, metaCpas, metaWeb }
 }
