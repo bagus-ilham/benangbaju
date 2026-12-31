@@ -10,7 +10,7 @@ import {
   useSyncMonthAdsLogsToPnl,
 } from '@/modules/erp/tracker-hooks'
 import {
-  ADS_CHANNEL_KEYS,
+  ACTIVE_ADS_CHANNEL_KEYS,
   ADS_CHANNEL_RULES,
   buildAdsTargetPlan,
   evaluateRoasStatus,
@@ -300,31 +300,51 @@ export function AdsTargetPanel({
                         : 'bg-neutral-100 text-neutral-500 border-neutral-200'
 
                 return (
-                  <tr key={ch.channel} className="hover:bg-neutral-50">
+                  <tr
+                    key={ch.channel}
+                    className={ch.rule.postponed ? 'opacity-60 bg-neutral-50/70' : 'hover:bg-neutral-50'}
+                  >
                     <td className="py-3 pr-3">
-                      <span
-                        className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${ch.rule.badgeClass}`}
-                      >
-                        {ch.rule.shortLabel}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${ch.rule.badgeClass}`}
+                        >
+                          {ch.rule.shortLabel}
+                        </span>
+                        {ch.rule.postponed && (
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-neutral-200 text-neutral-600">
+                            Postponed
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-neutral-500 mt-0.5">{ch.rule.label}</p>
                     </td>
                     <td className="py-3 pr-3 text-right font-bold text-brand-plum whitespace-nowrap">
-                      {formatIdr(budgetVal)}
+                      {ch.rule.postponed ? 'Rp0 (Ditunda)' : formatIdr(budgetVal)}
                     </td>
                     <td className="py-3 pr-3 text-right font-semibold text-brand-blue-text whitespace-nowrap">
-                      {formatIdr(revTargetVal)}
+                      {ch.rule.postponed ? '-' : formatIdr(revTargetVal)}
                     </td>
                     <td className="py-3 pr-3 text-center whitespace-nowrap">
-                      <span className="font-bold text-emerald-700">{ch.rule.targetRoas}x</span>
-                      <span className="text-neutral-400 mx-1">/</span>
-                      <span className="font-semibold text-red-600">BEP {ch.rule.bepRoas}x</span>
+                      {ch.rule.postponed ? (
+                        <span className="text-neutral-400">Postponed</span>
+                      ) : (
+                        <>
+                          <span className="font-bold text-emerald-700">{ch.rule.targetRoas}x</span>
+                          <span className="text-neutral-400 mx-1">/</span>
+                          <span className="font-semibold text-red-600">BEP {ch.rule.bepRoas}x</span>
+                        </>
+                      )}
                     </td>
                     <td className="py-3 pr-3 text-right whitespace-nowrap">{formatIdr(act.spend)}</td>
                     <td className="py-3 pr-3 text-right whitespace-nowrap">{formatIdr(act.adRev)}</td>
                     <td className="py-3 text-right whitespace-nowrap">
                       <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusClass}`}>
-                        {evalRes.status === 'nodata' ? 'Belum Input' : `${evalRes.roas}x • ${evalRes.label}`}
+                        {ch.rule.postponed
+                          ? 'Postponed'
+                          : evalRes.status === 'nodata'
+                            ? 'Belum Input'
+                            : `${evalRes.roas}x • ${evalRes.label}`}
                       </span>
                     </td>
                   </tr>
@@ -420,7 +440,7 @@ export function AdsTargetPanel({
                   onChange={(e) => setChannel(e.target.value as AdsChannelKey)}
                   className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs bg-white"
                 >
-                  {ADS_CHANNEL_KEYS.map((k) => (
+                  {ACTIVE_ADS_CHANNEL_KEYS.map((k) => (
                     <option key={k} value={k}>
                       {ADS_CHANNEL_RULES[k].shortLabel} (Target {ADS_CHANNEL_RULES[k].targetRoas}x)
                     </option>

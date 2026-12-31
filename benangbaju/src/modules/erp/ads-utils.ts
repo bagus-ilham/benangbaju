@@ -22,6 +22,7 @@ export interface AdsChannelRule {
   bepRoas: number
   minCtrPct: number | null
   badgeClass: string
+  postponed?: boolean
 }
 
 export const ADS_CHANNEL_RULES: Record<AdsChannelKey, AdsChannelRule> = {
@@ -45,7 +46,7 @@ export const ADS_CHANNEL_RULES: Record<AdsChannelKey, AdsChannelRule> = {
   },
   meta_cpas: {
     key: 'meta_cpas',
-    label: 'Meta CPAS → Shopee',
+    label: 'Meta CPAS → Shopee (100% Porsi Meta)',
     shortLabel: 'Meta CPAS',
     targetRoas: 7.0,
     bepRoas: 5.0,
@@ -54,14 +55,21 @@ export const ADS_CHANNEL_RULES: Record<AdsChannelKey, AdsChannelRule> = {
   },
   meta_web: {
     key: 'meta_web',
-    label: 'Meta Ads → Website (0% Fee MP)',
+    label: 'Meta Ads → Website (Postponed Sementara)',
     shortLabel: 'Meta Website',
     targetRoas: 4.5,
     bepRoas: 2.5,
     minCtrPct: 1.5,
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    badgeClass: 'bg-neutral-100 text-neutral-500 border-neutral-200',
+    postponed: true,
   },
 }
+
+export const ACTIVE_ADS_CHANNEL_KEYS: AdsChannelKey[] = [
+  'shopee_ads',
+  'tiktok_gmv',
+  'meta_cpas',
+]
 
 export const ADS_CHANNEL_KEYS: AdsChannelKey[] = [
   'shopee_ads',
@@ -109,9 +117,9 @@ export function buildAdsTargetPlan(target: DmMonthlyTarget): MonthlyAdsTargetPla
 
   const shopeeBudget = target.budget_shopee_ads
   const tiktokBudget = target.budget_tiktok_ads
-  // Meta budget split 70% CPAS -> Shopee, 30% Meta -> Website (matching Jan 700k / 300k)
-  const metaCpasBudget = Math.round(target.budget_meta_ads * 0.7)
-  const metaWebBudget = Math.max(0, target.budget_meta_ads - metaCpasBudget)
+  // Meta Website Ads postponed for now -> 100% of Meta Ads budget allocated to Meta CPAS -> Shopee
+  const metaCpasBudget = target.budget_meta_ads
+  const metaWebBudget = 0
 
   const budgetByChannel: Record<AdsChannelKey, number> = {
     shopee_ads: shopeeBudget,

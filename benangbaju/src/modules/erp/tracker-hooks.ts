@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import {
   getWorkTrackerBoardAction,
   upsertWorkTrackerLogAction,
@@ -12,26 +12,105 @@ import {
   upsertDailyAdsLogAction,
   deleteDailyAdsLogAction,
   syncMonthAdsLogsToPnlAction,
+  type TrackerBoardData,
 } from './tracker-actions'
 import type { TrackerCadence } from './tracker-utils'
 
-export function useWorkTrackerBoard(
-  cadence: TrackerCadence,
-  periodKey: string,
-  calendarMonthYm?: string
-) {
+export function useWorkTrackerBoard(params: {
+  dailyKey: string
+  weeklyKey: string
+  monthlyKey: string
+  yearlyKey: string
+  calendarMonthYm: string
+}) {
   return useQuery({
-    queryKey: ['admin', 'erp', 'tracker', cadence, periodKey, calendarMonthYm ?? 'auto'],
-    queryFn: () => getWorkTrackerBoardAction(cadence, periodKey, calendarMonthYm),
+    queryKey: [
+      'admin',
+      'erp',
+      'tracker',
+      params.dailyKey,
+      params.weeklyKey,
+      params.monthlyKey,
+      params.yearlyKey,
+      params.calendarMonthYm,
+    ],
+    queryFn: () => getWorkTrackerBoardAction(params),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
   })
 }
 
+/**
+ * Optimistic 0ms update for routine task check / stepper / notes — never blocks UI!
+ */
 export function useUpsertWorkTrackerLog() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: upsertWorkTrackerLogAction,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+      const snapshots = qc.getQueriesData<TrackerBoardData>({
+        queryKey: ['admin', 'erp', 'tracker'],
+      })
+
+      qc.setQueriesData<TrackerBoardData>(
+        { queryKey: ['admin', 'erp', 'tracker'] },
+        (old) => {
+          if (!old) return old
+          const nextByCadence = { ...old.itemsByCadence }
+          const nextSummary = { ...old.cadenceSummary }
+          const nextDailyDone = { ...old.dailyDoneByDate }
+
+          for (const c of ['daily', 'weekly', 'monthly', 'yearly'] as TrackerCadence[]) {
+            const list = nextByCadence[c]
+            const idx = list.findIndex(
+              (it) => it.id === vars.template_id && it.period_key === vars.period_key
+            )
+            if (idx !== -1) {
+              const prev = list[idx]
+              const updatedList = [...list]
+              updatedList[idx] = {
+                ...prev,
+                actual_value: vars.actual_value,
+                is_done: vars.is_done,
+                notes: vars.notes !== undefined ? vars.notes : prev.notes,
+              }
+              nextByCadence[c] = updatedList
+              const delta = (vars.is_done ? 1 : 0) - (prev.is_done ? 1 : 0)
+              nextSummary[c] = {
+                ...nextSummary[c],
+                done: Math.max(0, nextSummary[c].done + delta),
+              }
+              if (c === 'daily') {
+                const cur = nextDailyDone[vars.period_key] || {
+                  done: 0,
+                  total: nextSummary.daily.total,
+                }
+                nextDailyDone[vars.period_key] = {
+                  ...cur,
+                  done: Math.max(0, cur.done + delta),
+                }
+              }
+            }
+          }
+
+          return {
+            ...old,
+            itemsByCadence: nextByCadence,
+            cadenceSummary: nextSummary,
+            dailyDoneByDate: nextDailyDone,
+          }
+        }
+      )
+
+      return { snapshots }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data)
+        }
+      }
     },
   })
 }
@@ -86,13 +165,39 @@ export function useUpdateCalendarEvent() {
   })
 }
 
+/**
+ * Optimistic 0ms toggle for calendar event checkbox!
+ */
 export function useToggleCalendarEventDone() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ eventId, isDone }: { eventId: string; isDone: boolean }) =>
       toggleCalendarEventDoneAction(eventId, isDone),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    onMutate: async ({ eventId, isDone }) => {
+      await qc.cancelQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+      const snapshots = qc.getQueriesData<TrackerBoardData>({
+        queryKey: ['admin', 'erp', 'tracker'],
+      })
+      qc.setQueriesData<TrackerBoardData>(
+        { queryKey: ['admin', 'erp', 'tracker'] },
+        (old) => {
+          if (!old) return old
+          return {
+            ...old,
+            monthEvents: old.monthEvents.map((ev) =>
+              ev.id === eventId ? { ...ev, is_done: isDone } : ev
+            ),
+          }
+        }
+      )
+      return { snapshots }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data)
+        }
+      }
     },
   })
 }
@@ -101,8 +206,29 @@ export function useDeleteCalendarEvent() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: deleteCalendarEventAction,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+    onMutate: async (eventId) => {
+      await qc.cancelQueries({ queryKey: ['admin', 'erp', 'tracker'] })
+      const snapshots = qc.getQueriesData<TrackerBoardData>({
+        queryKey: ['admin', 'erp', 'tracker'],
+      })
+      qc.setQueriesData<TrackerBoardData>(
+        { queryKey: ['admin', 'erp', 'tracker'] },
+        (old) => {
+          if (!old) return old
+          return {
+            ...old,
+            monthEvents: old.monthEvents.filter((ev) => ev.id !== eventId),
+          }
+        }
+      )
+      return { snapshots }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data)
+        }
+      }
     },
   })
 }

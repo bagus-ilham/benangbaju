@@ -4,7 +4,6 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import {
-  getPeriodKey,
   type CalendarEventItem,
   type TrackerCadence,
   type WorkTrackerItem,
@@ -34,36 +33,28 @@ function wrapDbError(error: { message?: string; code?: string } | null, fallback
 }
 
 export interface TrackerBoardData {
-  cadence: TrackerCadence
-  periodKey: string
-  calendarMonthYm: string // YYYY-MM shown in Calendar view
-  items: WorkTrackerItem[]
+  calendarMonthYm: string
+  periodKeys: Record<TrackerCadence, string>
+  itemsByCadence: Record<TrackerCadence, WorkTrackerItem[]>
   cadenceSummary: Record<TrackerCadence, { total: number; done: number; periodKey: string }>
   monthEvents: CalendarEventItem[]
-  todayEvents: CalendarEventItem[]
   monthlyTarget: DmMonthlyTarget | null
   allTargets2027: DmMonthlyTarget[]
   dailyDoneByDate: Record<string, { done: number; total: number }>
   monthAdsLogs: DailyAdsLog[]
 }
 
-export async function getWorkTrackerBoardAction(
-  cadence: TrackerCadence,
-  periodKey: string,
-  calendarMonthYm?: string
-): Promise<TrackerBoardData> {
+export async function getWorkTrackerBoardAction(params: {
+  dailyKey: string
+  weeklyKey: string
+  monthlyKey: string
+  yearlyKey: string
+  calendarMonthYm: string
+}): Promise<TrackerBoardData> {
   await requireAdmin()
   const db = getErpDb()
 
-  const now = new Date()
-  const activeMonthYm =
-    calendarMonthYm ||
-    (cadence === 'daily'
-      ? periodKey.slice(0, 7)
-      : cadence === 'monthly'
-        ? periodKey
-        : '2027-01')
-
+  const activeMonthYm = params.calendarMonthYm || '2027-01'
   const [yStr, mStr] = activeMonthYm.split('-')
   const calYear = Number(yStr) || 2027
   const calMonth = Number(mStr) || 1
@@ -71,17 +62,17 @@ export async function getWorkTrackerBoardAction(
   const lastDay = new Date(calYear, calMonth, 0).getDate()
   const monthEnd = `${calYear}-${String(calMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
 
-  const currentKeys: Record<TrackerCadence, string> = {
-    daily: cadence === 'daily' ? periodKey : getPeriodKey('daily', now),
-    weekly: cadence === 'weekly' ? periodKey : getPeriodKey('weekly', now),
-    monthly: cadence === 'monthly' ? periodKey : getPeriodKey('monthly', now),
-    yearly: cadence === 'yearly' ? periodKey : getPeriodKey('yearly', now),
+  const periodKeys: Record<TrackerCadence, string> = {
+    daily: params.dailyKey,
+    weekly: params.weeklyKey,
+    monthly: params.monthlyKey,
+    yearly: params.yearlyKey,
   }
 
-  const uniqueKeys = Array.from(new Set(Object.values(currentKeys)))
-  const activeDailyDate = cadence === 'daily' ? periodKey : getPeriodKey('daily', now)
+  const uniqueKeys = Array.from(new Set(Object.values(periodKeys)))
+  const dailyInSameMonth = periodKeys.daily.startsWith(activeMonthYm)
 
-  const [tplRes, logRes, monthDailyLogsRes, calMonthRes, calDayRes, dmRes, adsLogsRes] =
+  const [tplRes, logRes, monthDailyLogsRes, calMonthRes, calExtraDayRes, dmRes, adsLogsRes] =
     await Promise.all([
       db
         .from('work_tracker_templates')
@@ -102,11 +93,13 @@ export async function getWorkTrackerBoardAction(
         .lte('event_date', monthEnd)
         .order('event_date', { ascending: true })
         .order('created_at', { ascending: true }),
-      db
-        .from('calendar_events')
-        .select('*')
-        .eq('event_date', activeDailyDate)
-        .order('created_at', { ascending: true }),
+      dailyInSameMonth
+        ? Promise.resolve({ data: [], error: null })
+        : db
+            .from('calendar_events')
+            .select('*')
+            .eq('event_date', periodKeys.daily)
+            .order('created_at', { ascending: true }),
       db.from('dm_monthly_targets').select('*').order('period_ym', { ascending: true }),
       db
         .from('daily_ads_logs')
@@ -145,35 +138,35 @@ export async function getWorkTrackerBoardAction(
   }
 
   const cadenceSummary: Record<TrackerCadence, { total: number; done: number; periodKey: string }> = {
-    daily: { total: 0, done: 0, periodKey: currentKeys.daily },
-    weekly: { total: 0, done: 0, periodKey: currentKeys.weekly },
-    monthly: { total: 0, done: 0, periodKey: currentKeys.monthly },
-    yearly: { total: 0, done: 0, periodKey: currentKeys.yearly },
+    daily: { total: 0, done: 0, periodKey: periodKeys.daily },
+    weekly: { total: 0, done: 0, periodKey: periodKeys.weekly },
+    monthly: { total: 0, done: 0, periodKey: periodKeys.monthly },
+    yearly: { total: 0, done: 0, periodKey: periodKeys.yearly },
+  }
+
+  const itemsByCadence: Record<TrackerCadence, WorkTrackerItem[]> = {
+    daily: [],
+    weekly: [],
+    monthly: [],
+    yearly: [],
   }
 
   for (const tpl of templates) {
-    const pk = currentKeys[tpl.cadence]
+    const pk = periodKeys[tpl.cadence]
     const log = logByTplAndPeriod.get(`${tpl.id}::${pk}`)
     cadenceSummary[tpl.cadence].total += 1
     if (log?.is_done) cadenceSummary[tpl.cadence].done += 1
+    itemsByCadence[tpl.cadence].push({
+      ...tpl,
+      log_id: log?.id || null,
+      period_key: pk,
+      actual_value: log?.actual_value ?? 0,
+      is_done: log?.is_done ?? false,
+      notes: log?.notes ?? null,
+      completed_at: log?.completed_at ?? null,
+    })
   }
 
-  const items: WorkTrackerItem[] = templates
-    .filter((t) => t.cadence === cadence)
-    .map((t) => {
-      const log = logByTplAndPeriod.get(`${t.id}::${periodKey}`)
-      return {
-        ...t,
-        log_id: log?.id || null,
-        period_key: periodKey,
-        actual_value: log?.actual_value ?? 0,
-        is_done: log?.is_done ?? false,
-        notes: log?.notes ?? null,
-        completed_at: log?.completed_at ?? null,
-      }
-    })
-
-  // Aggregate daily completion count per date in active calendar month
   const dailyTotalTpl = cadenceSummary.daily.total
   const dailyDoneByDate: Record<string, { done: number; total: number }> = {}
   for (const l of monthDailyLogsRes.data || []) {
@@ -184,15 +177,14 @@ export async function getWorkTrackerBoardAction(
     if (l.is_done) dailyDoneByDate[l.period_key].done += 1
   }
 
-  const monthEvents: CalendarEventItem[] = (calMonthRes.data || []).map((ev) => ({
-    ...ev,
-    is_done: Boolean(ev.is_done),
-  }))
-
-  const todayEvents: CalendarEventItem[] = (calDayRes.data || []).map((ev) => ({
-    ...ev,
-    is_done: Boolean(ev.is_done),
-  }))
+  // Merge monthEvents + any extra day events (deduplicated by id)
+  const eventMap = new Map<string, CalendarEventItem>()
+  for (const ev of [...(calMonthRes.data || []), ...(calExtraDayRes.data || [])]) {
+    eventMap.set(ev.id, { ...ev, is_done: Boolean(ev.is_done) })
+  }
+  const monthEvents = Array.from(eventMap.values()).sort((a, b) =>
+    a.event_date.localeCompare(b.event_date)
+  )
 
   const allTargets2027: DmMonthlyTarget[] = (dmRes.data || []).map((t) => ({
     ...t,
@@ -227,13 +219,11 @@ export async function getWorkTrackerBoardAction(
   }))
 
   return {
-    cadence,
-    periodKey,
     calendarMonthYm: activeMonthYm,
-    items,
+    periodKeys,
+    itemsByCadence,
     cadenceSummary,
     monthEvents,
-    todayEvents,
     monthlyTarget,
     allTargets2027,
     dailyDoneByDate,

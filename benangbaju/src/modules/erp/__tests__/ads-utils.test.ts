@@ -37,6 +37,13 @@ describe('DM Ads Target Breakdown Utilities', () => {
     expect(shopee.weeklyBudget).toBe(562500)
     expect(shopee.monthlyAdRevTarget).toBe(18000000)
     expect(shopee.monthlyBepRev).toBe(11250000)
+
+    // Meta Website Ads is postponed -> 100% of Meta budget goes to Meta CPAS
+    const metaCpas = plan.channels.find((c) => c.channel === 'meta_cpas')!
+    const metaWeb = plan.channels.find((c) => c.channel === 'meta_web')!
+    expect(metaCpas.monthlyBudget).toBe(990000)
+    expect(metaWeb.monthlyBudget).toBe(0)
+    expect(metaWeb.rule.postponed).toBe(true)
   })
 
   it('evaluates ROAS status against Target ROAS and BEP ROAS correctly', () => {

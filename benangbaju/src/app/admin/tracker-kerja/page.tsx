@@ -45,7 +45,14 @@ type ViewMode = 'calendar' | 'ads' | 'tasks'
 export default function TrackerKerjaPage(): React.JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('calendar')
   const [cadence, setCadence] = useState<TrackerCadence>('daily')
-  const [periodKey, setPeriodKey] = useState<string>(() => getPeriodKey('daily'))
+  const [periodKeys, setPeriodKeys] = useState<Record<TrackerCadence, string>>(() => ({
+    daily: getPeriodKey('daily'),
+    weekly: getPeriodKey('weekly'),
+    monthly: getPeriodKey('monthly'),
+    yearly: getPeriodKey('yearly'),
+  }))
+  const periodKey = periodKeys[cadence]
+
   // Default calendar to January 2027 if we're still in Dec 2026, otherwise current month
   const [calendarMonthYm, setCalendarMonthYm] = useState<string>(() => {
     const ym = getPeriodKey('monthly')
@@ -59,9 +66,10 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   const [filterCat, setFilterCat] = useState<'all' | TrackerCategory>('all')
   const [hideDone, setHideDone] = useState<boolean>(false)
 
-  // Expanded notes per routine task
+  // Expanded notes & numeric input drafts (commit on blur so typing never lags)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [noteDraftMap, setNoteDraftMap] = useState<Record<string, string>>({})
+  const [actualDraftMap, setActualDraftMap] = useState<Record<string, string>>({})
 
   // Add/Edit routine task modal
   const [showAddTaskModal, setShowAddTaskModal] = useState(false)
@@ -85,11 +93,13 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   const [evPic, setEvPic] = useState('Owner + Tim DM')
   const [evNotes, setEvNotes] = useState('')
 
-  const { data, isLoading, error, refetch } = useWorkTrackerBoard(
-    cadence,
-    periodKey,
-    calendarMonthYm
-  )
+  const { data, isLoading, isFetching, error, refetch } = useWorkTrackerBoard({
+    dailyKey: periodKeys.daily,
+    weeklyKey: periodKeys.weekly,
+    monthlyKey: periodKeys.monthly,
+    yearlyKey: periodKeys.yearly,
+    calendarMonthYm,
+  })
   const upsertLog = useUpsertWorkTrackerLog()
   const createTemplate = useCreateWorkTrackerTemplate()
   const updateTemplate = useUpdateWorkTrackerTemplate()
@@ -99,9 +109,15 @@ export default function TrackerKerjaPage(): React.JSX.Element {
   const toggleCalEvent = useToggleCalendarEventDone()
   const deleteCalEvent = useDeleteCalendarEvent()
 
-  const items = useMemo(() => data?.items ?? [], [data])
+  const items = useMemo(
+    () => data?.itemsByCadence?.[cadence] ?? [],
+    [data, cadence]
+  )
   const monthEvents = useMemo(() => data?.monthEvents ?? [], [data])
-  const todayEvents = useMemo(() => data?.todayEvents ?? [], [data])
+  const todayEvents = useMemo(
+    () => monthEvents.filter((ev) => ev.event_date === periodKeys.daily),
+    [monthEvents, periodKeys.daily]
+  )
   const monthlyTarget = data?.monthlyTarget ?? null
   const dailyDoneByDate = useMemo(() => data?.dailyDoneByDate ?? {}, [data])
 
@@ -139,14 +155,13 @@ export default function TrackerKerjaPage(): React.JSX.Element {
 
   const handleSelectCadence = (next: TrackerCadence) => {
     setCadence(next)
-    setPeriodKey(getPeriodKey(next))
     setFilterCat('all')
     setViewMode('tasks')
   }
 
   const handleOpenDailyForDate = (dateStr: string) => {
     setCadence('daily')
-    setPeriodKey(dateStr)
+    setPeriodKeys((prev) => ({ ...prev, daily: dateStr }))
     setCalendarMonthYm(dateStr.slice(0, 7))
     setViewMode('tasks')
   }
@@ -394,7 +409,10 @@ export default function TrackerKerjaPage(): React.JSX.Element {
         title="Kalender & Tracker Kerja"
         subtitle="Kalender Jadwal 2027 (Photoshoot, Upload Produk, Ramadan/Lebaran) yang otomatis masuk ke Checklist Harian/Mingguan/Bulanan/Tahunan"
       >
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isFetching && !isLoading && (
+            <span className="text-[11px] text-brand-blue-text animate-pulse">Menyinkronkan...</span>
+          )}
           <Button
             size="sm"
             variant="secondary"
@@ -884,7 +902,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                   variant="outline"
                   onClick={() => {
                     const nextKey = shiftPeriodKey(cadence, periodKey, -1)
-                    setPeriodKey(nextKey)
+                    setPeriodKeys((prev) => ({ ...prev, [cadence]: nextKey }))
                     if (cadence === 'daily' || cadence === 'monthly') {
                       setCalendarMonthYm(nextKey.slice(0, 7))
                     }
@@ -897,7 +915,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      setPeriodKey(todayKey)
+                      setPeriodKeys((prev) => ({ ...prev, [cadence]: todayKey }))
                       if (cadence === 'daily' || cadence === 'monthly') {
                         setCalendarMonthYm(todayKey.slice(0, 7))
                       }
@@ -911,7 +929,7 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                   variant="outline"
                   onClick={() => {
                     const nextKey = shiftPeriodKey(cadence, periodKey, 1)
-                    setPeriodKey(nextKey)
+                    setPeriodKeys((prev) => ({ ...prev, [cadence]: nextKey }))
                     if (cadence === 'daily' || cadence === 'monthly') {
                       setCalendarMonthYm(nextKey.slice(0, 7))
                     }
@@ -1106,7 +1124,6 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                       <button
                         type="button"
                         onClick={() => handleToggleDone(item)}
-                        disabled={upsertLog.isPending}
                         aria-label={item.is_done ? 'Tandai belum selesai' : 'Tandai selesai'}
                         className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors cursor-pointer ${
                           item.is_done
@@ -1157,10 +1174,25 @@ export default function TrackerKerjaPage(): React.JSX.Element {
                                   type="number"
                                   step="any"
                                   min={0}
-                                  value={item.actual_value}
-                                  onChange={(e) => {
-                                    const v = Number(e.target.value)
-                                    if (!Number.isNaN(v)) handleAdjustActual(item, v)
+                                  value={actualDraftMap[item.id] ?? String(item.actual_value)}
+                                  onChange={(e) =>
+                                    setActualDraftMap((prev) => ({ ...prev, [item.id]: e.target.value }))
+                                  }
+                                  onBlur={() => {
+                                    const raw = actualDraftMap[item.id]
+                                    if (raw === undefined) return
+                                    const v = Number(raw)
+                                    setActualDraftMap((prev) => {
+                                      const next = { ...prev }
+                                      delete next[item.id]
+                                      return next
+                                    })
+                                    if (!Number.isNaN(v) && v !== item.actual_value) {
+                                      handleAdjustActual(item, v)
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
                                   }}
                                   className="w-16 rounded-lg border border-neutral-300 px-2 py-1 text-center text-xs font-bold text-brand-plum bg-white"
                                 />
