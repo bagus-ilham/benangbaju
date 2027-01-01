@@ -19,8 +19,9 @@ export interface UseClientPaginationResult<T> {
  */
 export function useClientPagination<T>(
   items: T[],
-  initialPageSize = 15
+  options: number | { initialPageSize?: number } = 15
 ): UseClientPaginationResult<T> {
+  const initialPageSize = typeof options === 'number' ? options : (options.initialPageSize ?? 15)
   const [page, setPageState] = useState(1)
   const [pageSize, setPageSizeState] = useState(initialPageSize)
 

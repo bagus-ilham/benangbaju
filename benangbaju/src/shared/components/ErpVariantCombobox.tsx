@@ -8,7 +8,7 @@ import { STOCK_BUCKET_LABELS } from '@/modules/erp/utils'
 export interface ErpVariantComboboxProps {
   variants: ErpVariantOption[]
   value: string
-  onChange: (variantId: string) => void
+  onChange: (variantId: string, variant?: ErpVariantOption) => void
   stockBucket?: StockBucket
   showAllBuckets?: boolean
   defaultShowInactive?: boolean
@@ -86,7 +86,10 @@ export function ErpVariantCombobox({
     <SearchableSelect
       options={options}
       value={value}
-      onChange={onChange}
+      onChange={(nextId) => {
+        const matched = variants.find((v) => v.id === nextId)
+        onChange(nextId, matched)
+      }}
       placeholder={placeholder}
       searchPlaceholder="Ketik SKU, nama produk, warna, atau ukuran..."
       emptyMessage="Varian tidak ditemukan. Coba kata kunci lain."

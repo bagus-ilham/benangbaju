@@ -14,6 +14,8 @@ export interface SearchableSelectOption {
   disabled?: boolean
 }
 
+export type SearchableOption = SearchableSelectOption
+
 export interface SearchableSelectProps {
   options: SearchableSelectOption[]
   value: string
