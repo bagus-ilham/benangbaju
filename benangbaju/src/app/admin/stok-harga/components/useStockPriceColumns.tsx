@@ -49,13 +49,23 @@ export function useStockPriceColumns({
         header: 'Produk',
         render: (v) => (
           <div className="space-y-1">
-            <Link
-              href={`/admin/produk/${v.product_id}`}
-              className="font-semibold text-neutral-900 text-xs hover:text-brand-plum transition block line-clamp-1"
-              title="Edit Produk"
-            >
-              {v.product_name}
-            </Link>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Link
+                href={`/admin/produk/${v.product_id}`}
+                className={cn(
+                  'font-semibold text-xs hover:text-brand-plum transition block line-clamp-1',
+                  v.product_is_active === false ? 'text-neutral-400' : 'text-neutral-900'
+                )}
+                title="Edit Produk"
+              >
+                {v.product_name}
+              </Link>
+              {v.product_is_active === false && (
+                <span className="inline-block text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-200/80 text-neutral-600">
+                  Produk Nonaktif
+                </span>
+              )}
+            </div>
             {v.category_name && (
               <span className="inline-block text-[10px] text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded-full font-medium">
                 {v.category_name}
@@ -226,10 +236,10 @@ export function useStockPriceColumns({
               type="button"
               onClick={() => handleDraftChange(v.id, 'is_active', !val.is_active)}
               className={cn(
-                'inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 rounded-md transition border',
+                'inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 rounded-full transition border',
                 val.is_active
-                  ? 'bg-neutral-900 text-white border-neutral-900 hover:bg-neutral-800'
-                  : 'bg-neutral-100 text-neutral-400 border-neutral-200 hover:bg-neutral-200'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-neutral-100 text-neutral-500 border-neutral-200 hover:bg-neutral-200'
               )}
             >
               {val.is_active ? 'Aktif' : 'Nonaktif'}

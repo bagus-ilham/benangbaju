@@ -82,17 +82,28 @@ async function updateSingleVariantWithNotifications(
 
 export class AdminProductRepository {
   /**
-   * ADMIN: Mendapatkan daftar produk dengan filter minimalis
+   * ADMIN: Mendapatkan daftar produk dengan filter minimalis & status aktif
    */
-  async adminFindMany(params: { page?: number; limit?: number; search?: string } = {}) {
+  async adminFindMany(
+    params: {
+      page?: number
+      limit?: number
+      search?: string
+      statusFilter?: 'all' | 'active' | 'inactive'
+    } = {}
+  ) {
     const supabase = await createServerClient()
-    const { page = 1, limit = 20, search = '' } = params
+    const { page = 1, limit = 20, search = '', statusFilter = 'all' } = params
     const offset = (page - 1) * limit
 
     if (search && search.trim().length > 0) {
-      const { data: allAdminProducts, error } = await supabase
-        .from('products')
-        .select(ADMIN_PRODUCT_SELECT)
+      let allQuery = supabase.from('products').select(ADMIN_PRODUCT_SELECT)
+      if (statusFilter === 'active') {
+        allQuery = allQuery.eq('is_active', true)
+      } else if (statusFilter === 'inactive') {
+        allQuery = allQuery.eq('is_active', false)
+      }
+      const { data: allAdminProducts, error } = await allQuery
       if (error) throw error
 
       const scored = (allAdminProducts || [])
@@ -111,9 +122,17 @@ export class AdminProductRepository {
       return { data: paginatedData, count }
     }
 
-    const { data, count, error } = await supabase
+    let query = supabase
       .from('products')
       .select(ADMIN_PRODUCT_SELECT, { count: 'exact' })
+
+    if (statusFilter === 'active') {
+      query = query.eq('is_active', true)
+    } else if (statusFilter === 'inactive') {
+      query = query.eq('is_active', false)
+    }
+
+    const { data, count, error } = await query
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1)
 
@@ -330,9 +349,18 @@ export class AdminProductRepository {
     }
 
     if (statusFilter === 'active') {
-      query = query.eq('is_active', true)
+      query = query.eq('is_active', true).eq('products.is_active', true)
     } else if (statusFilter === 'inactive') {
-      query = query.eq('is_active', false)
+      const { data: inactiveProducts } = await supabase
+        .from('products')
+        .select('id')
+        .eq('is_active', false)
+      const inactiveProductIds = (inactiveProducts || []).map((p) => p.id)
+      if (inactiveProductIds.length > 0) {
+        query = query.or(`is_active.eq.false,product_id.in.(${inactiveProductIds.join(',')})`)
+      } else {
+        query = query.eq('is_active', false)
+      }
     }
 
     if (sortBy === 'name_asc') {

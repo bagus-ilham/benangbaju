@@ -135,13 +135,17 @@ export default function AdminBannersPage(): React.JSX.Element {
   }
 
   const handleDelete = async (id: string) => {
-    if (confirm('Apakah Anda yakin ingin menonaktifkan banner ini?')) {
+    if (
+      confirm(
+        'Apakah Anda yakin ingin menghapus permanen banner ini? (Klik tombol Status Aktif/Nonaktif jika hanya ingin menonaktifkan)'
+      )
+    ) {
       try {
         await deleteMutation.mutateAsync(id)
-        toast.success('Banner dinonaktifkan')
+        toast.success('Banner berhasil dihapus')
         refetch()
       } catch (err) {
-        toast.error(getErrorMessage(err, 'Gagal menonaktifkan banner'))
+        toast.error(getErrorMessage(err, 'Gagal menghapus banner'))
       }
     }
   }

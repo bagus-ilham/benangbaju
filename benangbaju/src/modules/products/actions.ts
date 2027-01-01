@@ -1,20 +1,33 @@
 'use server'
 
 import { requireAdmin } from '@/lib/auth-guard'
+import { revalidateStorefrontCache } from '@/lib/cache-revalidation'
 import { adminProductService } from './admin-product.service'
 import { productService } from './product.service'
 import { ProductFilters, ProductPayload } from './types'
+
+function revalidateProductTags(slug?: string) {
+  const tags = ['products', 'catalog', 'homepage-data', 'flash-sales', 'collections', 'categories']
+  const paths = ['/', '/produk']
+  if (slug) {
+    tags.push(`product-${slug}`)
+    paths.push(`/produk/${slug}`)
+  }
+  revalidateStorefrontCache(tags, paths)
+}
 
 export async function updateProductActiveStatusAction(productId: string, isActive: boolean) {
   await requireAdmin()
   const res = await adminProductService.updateActiveStatus(productId, isActive)
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags(res.data?.slug)
 }
 
 export async function updateProductFeaturedStatusAction(productId: string, isFeatured: boolean) {
   await requireAdmin()
   const res = await adminProductService.updateFeaturedStatus(productId, isFeatured)
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags(res.data?.slug)
 }
 
 export async function getProductsAction(filters: ProductFilters = {}) {
@@ -30,7 +43,12 @@ export async function getRelatedProductsAction(productId: string, categoryId: st
 }
 
 export async function adminGetProductsAction(
-  params: { page?: number; limit?: number; search?: string } = {}
+  params: {
+    page?: number
+    limit?: number
+    search?: string
+    statusFilter?: 'all' | 'active' | 'inactive'
+  } = {}
 ) {
   await requireAdmin()
   return adminProductService.getProducts(params)
@@ -51,16 +69,23 @@ export async function adminGetVariantsAction(
   return adminProductService.getVariants(params)
 }
 
-export async function adminUpdateVariantAction(variantId: string, data: import('./types').UpdateVariantInput) {
+export async function adminUpdateVariantAction(
+  variantId: string,
+  data: import('./types').UpdateVariantInput
+) {
   await requireAdmin()
   const res = await adminProductService.updateVariant(variantId, data)
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags()
 }
 
-export async function adminBatchUpdateVariantsAction(updates: import('./types').UpdateVariantInput[]) {
+export async function adminBatchUpdateVariantsAction(
+  updates: import('./types').UpdateVariantInput[]
+) {
   await requireAdmin()
   const res = await adminProductService.batchUpdateVariants(updates)
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags()
 }
 
 export async function adminQuickUpdateVariantStockAction(
@@ -91,11 +116,8 @@ export async function adminQuickUpdateVariantStockAction(
     await checkAndDispatchStockNotifications(supabase, variantId, safeStock, safeMarket)
   }
 
-  const { revalidateTag } = await import('next/cache')
-  revalidateTag('products', 'weeks')
-  revalidateTag('homepage-data', 'hours')
+  revalidateProductTags()
 }
-
 
 export async function adminCreateProductAction(
   productData: ProductPayload['productData'],
@@ -113,6 +135,7 @@ export async function adminCreateProductAction(
     collectionIds
   )
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags(productData.slug)
   return res.data!
 }
 
@@ -134,6 +157,7 @@ export async function adminUpdateProductAction(
     collectionIds
   )
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags(productData.slug)
   return res.data!
 }
 
@@ -141,6 +165,7 @@ export async function adminDeleteProductAction(productId: string) {
   await requireAdmin()
   const res = await adminProductService.deleteProduct(productId)
   if (!res.success) throw new Error(res.error?.message)
+  revalidateProductTags()
   return res.data
 }
 

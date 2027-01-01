@@ -97,7 +97,7 @@ export class ReviewRepository {
     return paginated(result, page, limit, count || 0)
   }
 
-  async adminGetReviews(page = 1, limit = 20): Promise<ApiListResponse<AdminReviewListItem>> {
+  async adminGetReviews(page = 1, limit = 100): Promise<ApiListResponse<AdminReviewListItem>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1
@@ -304,6 +304,7 @@ export class ReviewRepository {
 
   async voteHelpful(reviewId: string): Promise<ApiResponse<number>> {
     const supabase = await createServerClient()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: rpcCount, error: rpcError } = await (supabase.rpc as any)(
       'increment_review_helpful',
       {
@@ -315,24 +316,12 @@ export class ReviewRepository {
       return ok(rpcCount)
     }
 
-    const { data: review } = await supabase
-      .from('product_reviews')
-      .select('helpful_count')
-      .eq('id', reviewId)
-      .single()
-
-    const newCount = (review?.helpful_count || 0) + 1
-    const { error } = await supabase
-      .from('product_reviews')
-      .update({ helpful_count: newCount })
-      .eq('id', reviewId)
-
-    if (error) {
-      safeLogError('Error voting helpful:', error)
-      return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal menambahkan vote')
+    safeLogError('Error voting helpful via RPC:', rpcError)
+    const msg = String(rpcError?.message || '').toLowerCase()
+    if (msg.includes('unauthorized')) {
+      return fail(ApiErrorCode.UNAUTHORIZED, 'Silakan masuk untuk memberikan vote ulasan')
     }
-
-    return ok(newCount)
+    return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal menambahkan vote')
   }
 
   async adminTogglePinned(reviewId: string, isPinned: boolean): Promise<ApiResponse<boolean>> {

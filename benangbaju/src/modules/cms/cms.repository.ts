@@ -12,7 +12,7 @@ export class CmsRepository {
   // REDIRECTS CRUD
   // =============================================================
 
-  async adminGetRedirects(page = 1, limit = 20): Promise<ApiListResponse<RedirectRule>> {
+  async adminGetRedirects(page = 1, limit = 200): Promise<ApiListResponse<RedirectRule>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1
@@ -116,7 +116,7 @@ export class CmsRepository {
   // LANDING PAGES CRUD
   // =============================================================
 
-  async adminGetLandingPages(page = 1, limit = 20): Promise<ApiListResponse<LandingPage>> {
+  async adminGetLandingPages(page = 1, limit = 100): Promise<ApiListResponse<LandingPage>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1

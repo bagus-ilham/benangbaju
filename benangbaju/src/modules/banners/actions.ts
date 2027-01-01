@@ -2,6 +2,7 @@
 
 import { bannerService } from './banner.service'
 import { requireAdmin } from '@/lib/auth-guard'
+import { revalidateStorefrontCache } from '@/lib/cache-revalidation'
 
 // Public Actions
 export async function getActiveBannersAction(page = 1, limit = 20) {
@@ -9,7 +10,7 @@ export async function getActiveBannersAction(page = 1, limit = 20) {
 }
 
 // Admin Actions
-export async function getAdminBannersAction(page = 1, limit = 20) {
+export async function getAdminBannersAction(page = 1, limit = 100) {
   await requireAdmin()
   return bannerService.adminGetBanners(page, limit)
 }
@@ -30,7 +31,11 @@ export async function createAdminBannerAction(bannerData: {
   ends_at: string | null
 }) {
   await requireAdmin()
-  return bannerService.adminCreateBanner(bannerData)
+  const res = await bannerService.adminCreateBanner(bannerData)
+  if (res.success) {
+    revalidateStorefrontCache(['banners', 'homepage-data'], ['/'])
+  }
+  return res
 }
 
 export async function updateAdminBannerAction(
@@ -52,10 +57,18 @@ export async function updateAdminBannerAction(
   }
 ) {
   await requireAdmin()
-  return bannerService.adminUpdateBanner(bannerId, bannerData)
+  const res = await bannerService.adminUpdateBanner(bannerId, bannerData)
+  if (res.success) {
+    revalidateStorefrontCache(['banners', 'homepage-data'], ['/'])
+  }
+  return res
 }
 
 export async function deleteAdminBannerAction(bannerId: string) {
   await requireAdmin()
-  return bannerService.adminDeleteBanner(bannerId)
+  const res = await bannerService.adminDeleteBanner(bannerId)
+  if (res.success) {
+    revalidateStorefrontCache(['banners', 'homepage-data'], ['/'])
+  }
+  return res
 }

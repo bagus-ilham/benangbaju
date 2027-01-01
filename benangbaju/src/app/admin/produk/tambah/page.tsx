@@ -55,16 +55,23 @@ function AdminProductTambahContent(): React.JSX.Element {
         })
         if (copy.product_images) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          copy.product_images = copy.product_images.map((img: any) => {
-            if (img.variant_id && oldToNewIdMap.has(img.variant_id)) {
-              return {
-                ...img,
-                variant_id: oldToNewIdMap.get(img.variant_id),
-              }
-            }
-            return img
-          })
+          copy.product_images = copy.product_images.map((img: any) => ({
+            ...img,
+            id: undefined,
+            variant_id:
+              img.variant_id && oldToNewIdMap.has(img.variant_id)
+                ? oldToNewIdMap.get(img.variant_id)
+                : null,
+          }))
         }
+      }
+
+      if (copy.product_marketplace_links) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        copy.product_marketplace_links = copy.product_marketplace_links.map((link: any) => ({
+          ...link,
+          id: undefined,
+        }))
       }
 
       return copy

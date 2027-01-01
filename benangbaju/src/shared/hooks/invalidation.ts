@@ -9,7 +9,7 @@ export function invalidateAdminQueries(
   for (const domain of domains) {
     queryClient.invalidateQueries({ queryKey: ['admin', domain] })
   }
-  for (const tag of tags) {
-    revalidateCacheTag(tag)
+  if (tags.length > 0) {
+    void Promise.allSettled(tags.map((tag) => revalidateCacheTag(tag)))
   }
 }

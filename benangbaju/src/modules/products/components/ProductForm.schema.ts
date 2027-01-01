@@ -121,6 +121,7 @@ export function mapInitialDataToForm(initialData?: InitialProductData): ProductF
         })) || [],
       links:
         initialData.product_marketplace_links?.map((link) => ({
+          id: link.id,
           platform: link.platform || 'shopee',
           url: link.url || '',
           label: link.label || '',

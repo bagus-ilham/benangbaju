@@ -83,7 +83,7 @@ export function useAdminCreateLandingPage() {
       return res
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['landing-pages'])
+      invalidateAdminQueries(queryClient, ['landing-pages'], ['cms-pages'])
     },
   })
 }
@@ -103,7 +103,7 @@ export function useAdminUpdateLandingPage() {
       return res
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['landing-pages'])
+      invalidateAdminQueries(queryClient, ['landing-pages'], ['cms-pages'])
     },
   })
 }
@@ -117,7 +117,7 @@ export function useAdminDeleteLandingPage() {
       return res
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['landing-pages'])
+      invalidateAdminQueries(queryClient, ['landing-pages'], ['cms-pages'])
     },
   })
 }

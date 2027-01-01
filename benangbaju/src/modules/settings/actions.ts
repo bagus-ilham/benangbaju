@@ -2,6 +2,7 @@
 
 import { settingsService } from './settings.service'
 import { requireAdmin } from '@/lib/auth-guard'
+import { revalidateStorefrontCache } from '@/lib/cache-revalidation'
 import type { SiteSetting } from './types'
 
 export async function adminGetSettingsAction() {
@@ -11,12 +12,20 @@ export async function adminGetSettingsAction() {
 
 export async function adminUpdateSettingsAction(settings: Record<string, string>) {
   await requireAdmin()
-  return settingsService.adminUpdateSettings(settings)
+  const res = await settingsService.adminUpdateSettings(settings)
+  if (res.success) {
+    revalidateStorefrontCache(['settings', 'homepage-data'], ['/'])
+  }
+  return res
 }
 
 export async function adminUpsertSettingsAction(settings: SiteSetting[]) {
   await requireAdmin()
-  return settingsService.adminUpsertSettings(settings)
+  const res = await settingsService.adminUpsertSettings(settings)
+  if (res.success) {
+    revalidateStorefrontCache(['settings', 'homepage-data'], ['/'])
+  }
+  return res
 }
 
 export async function getSiteSettingsAction() {
@@ -32,5 +41,9 @@ export async function adminUpdatePaymentFeeConfigAction(
   updates: Partial<import('@/modules/orders/types').PaymentFeeConfig>
 ) {
   await requireAdmin()
-  return settingsService.adminUpdatePaymentFeeConfig(id, updates)
+  const res = await settingsService.adminUpdatePaymentFeeConfig(id, updates)
+  if (res.success) {
+    revalidateStorefrontCache(['settings'], ['/checkout'])
+  }
+  return res
 }

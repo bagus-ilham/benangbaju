@@ -16,7 +16,7 @@ import { ApiListResponse } from '@/lib/api-response'
 
 export function useAdminShippingZones(
   page = 1,
-  limit = 20
+  limit = 100
 ): import('@tanstack/react-query').UseQueryResult<ApiListResponse<ShippingZone>, Error> {
   return useQuery({
     queryKey: ['admin', 'shipping-zones', page, limit],
@@ -83,7 +83,7 @@ export function useAdminDeleteShippingZone() {
 
 export function useAdminShippingRates(
   page = 1,
-  limit = 20
+  limit = 200
 ): import('@tanstack/react-query').UseQueryResult<ApiListResponse<ShippingRate>, Error> {
   return useQuery({
     queryKey: ['admin', 'shipping-rates', page, limit],

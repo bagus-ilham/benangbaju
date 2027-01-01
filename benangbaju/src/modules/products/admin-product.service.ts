@@ -10,7 +10,12 @@ import { AdminProductListItem, AdminVariantListItem, ProductPayload, UpdateVaria
 
 export class AdminProductService {
   async getProducts(
-    params: { page?: number; limit?: number; search?: string } = {}
+    params: {
+      page?: number
+      limit?: number
+      search?: string
+      statusFilter?: 'all' | 'active' | 'inactive'
+    } = {}
   ): Promise<ApiListResponse<AdminProductListItem>> {
     try {
       const { page = 1, limit = 20 } = params
@@ -55,10 +60,27 @@ export class AdminProductService {
     collectionIds: string[] = []
   ): Promise<ApiResponse<{ id: string }>> {
     try {
+      // Map temp-* variant IDs to variant_idx so admin_create_product links variant images properly
+      const tempVariantIndexMap = new Map<string, number>()
+      variants.forEach((v, idx) => {
+        if (v.id) {
+          tempVariantIndexMap.set(v.id, idx)
+        }
+      })
+
+      const normalizedImages = images.map((img) => {
+        const mappedIdx = img.variant_id ? tempVariantIndexMap.get(img.variant_id) : undefined
+        return {
+          ...img,
+          variant_id: null,
+          ...(mappedIdx !== undefined ? { variant_idx: mappedIdx } : {}),
+        }
+      })
+
       const productId = await productRepository.adminCreate(
         productData,
         variants,
-        images,
+        normalizedImages as unknown as ProductPayload['images'],
         marketplaceLinks,
         collectionIds
       )
@@ -76,7 +98,13 @@ export class AdminProductService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Gagal membuat produk', error)
-      return fail('Gagal membuat produk', error.message || 'Transaction failed')
+      if (error?.code === '23505' || String(error?.message || '').includes('duplicate key')) {
+        return fail(
+          ApiErrorCode.VALIDATION_ERROR,
+          'Slug produk atau SKU varian sudah digunakan oleh produk lain.'
+        )
+      }
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal membuat produk')
     }
   }
 
@@ -114,7 +142,8 @@ export class AdminProductService {
         return {
           ...img,
           id: !img.id || img.id.startsWith('temp-') ? null : img.id,
-          variant_id: !img.variant_id || img.variant_id === '' || isTempVariant ? null : img.variant_id,
+          variant_id:
+            !img.variant_id || img.variant_id === '' || isTempVariant ? null : img.variant_id,
           ...(variantIdx !== undefined ? { variant_idx: variantIdx } : {}),
         }
       })
@@ -149,6 +178,10 @@ export class AdminProductService {
       )
 
       const supabase = await createServerClient()
+      if (productData.is_active === false && dbVariantIds.length > 0) {
+        await supabase.from('cart_items').delete().in('variant_id', dbVariantIds)
+      }
+
       if (deletedImageUrls.length > 0) {
         const { deleteImageByUrlServer } = await import('@/lib/supabase/storage-server')
         await Promise.all(
@@ -168,27 +201,71 @@ export class AdminProductService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Gagal memperbarui produk', error)
-      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Transaction failed')
+      if (error?.code === '23505' || String(error?.message || '').includes('duplicate key')) {
+        return fail(
+          ApiErrorCode.VALIDATION_ERROR,
+          'Slug produk atau SKU varian sudah digunakan oleh produk lain.'
+        )
+      }
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal memperbarui produk')
     }
   }
 
   async deleteProduct(productId: string): Promise<ApiResponse<null>> {
     try {
+      const supabase = await createServerClient()
+      const dbVariants = await productRepository.getProductVariants(productId)
+      const variantIds = (dbVariants || []).map((v) => v.id)
+
+      if (variantIds.length > 0) {
+        const { getErpDb } = await import('@/modules/erp/server-db')
+        const erpDb = getErpDb()
+        const [orderRefs, soRefs, prodRefs, offlineRefs] = await Promise.all([
+          erpDb
+            .from('order_items')
+            .select('id', { count: 'exact', head: true })
+            .in('variant_id', variantIds),
+          erpDb
+            .from('stock_opname_items')
+            .select('id', { count: 'exact', head: true })
+            .in('variant_id', variantIds),
+          erpDb
+            .from('production_batch_items')
+            .select('id', { count: 'exact', head: true })
+            .in('variant_id', variantIds),
+          erpDb
+            .from('offline_sale_items')
+            .select('id', { count: 'exact', head: true })
+            .in('variant_id', variantIds),
+        ])
+
+        const totalHistoricalRefs =
+          (orderRefs.count ?? 0) +
+          (soRefs.count ?? 0) +
+          (prodRefs.count ?? 0) +
+          (offlineRefs.count ?? 0)
+
+        if (totalHistoricalRefs > 0) {
+          return fail(
+            ApiErrorCode.VALIDATION_ERROR,
+            'Produk sudah memiliki riwayat Pesanan / Stock Opname / Produksi sehingga tidak dapat dihapus permanen. Gunakan opsi "Nonaktifkan Produk" untuk menyembunyikannya dari website.'
+          )
+        }
+      }
+
       const images = await productRepository.getProductImages(productId)
 
       // Delete database record first
       await productRepository.adminDelete(productId)
 
-      // If DB delete succeeds, clean up images from storage
+      // If DB delete succeeds, clean up images from storage (only if unreferenced elsewhere)
       if (images && images.length > 0) {
-        const supabase = await createServerClient()
         const { deleteImageByUrlServer } = await import('@/lib/supabase/storage-server')
         await Promise.all(
           images.map((img) => deleteImageByUrlServer(supabase, img.url, 'products'))
         )
       }
 
-      const supabase = await createServerClient()
       await adminLogRepository.insertAdminActivityLog(
         supabase,
         'delete',
@@ -201,29 +278,85 @@ export class AdminProductService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Delete error:', error)
-      return fail('Gagal menghapus produk', error.message)
+      if (
+        error?.code === '23503' ||
+        String(error?.message || '').includes('violates foreign key constraint')
+      ) {
+        return fail(
+          ApiErrorCode.VALIDATION_ERROR,
+          'Produk sudah memiliki riwayat transaksi / Stock Opname sehingga tidak dapat dihapus permanen. Gunakan opsi "Nonaktifkan Produk" untuk menyembunyikannya dari website.'
+        )
+      }
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal menghapus produk')
     }
   }
 
-  async updateActiveStatus(productId: string, isActive: boolean): Promise<ApiResponse<null>> {
+  async updateActiveStatus(
+    productId: string,
+    isActive: boolean
+  ): Promise<ApiResponse<{ slug?: string }>> {
     try {
+      const supabase = await createServerClient()
+      const { data: prod } = await supabase
+        .from('products')
+        .select('name, slug')
+        .eq('id', productId)
+        .maybeSingle()
+
       await productRepository.adminUpdateActiveStatus(productId, isActive)
-      return ok(null)
+
+      if (!isActive) {
+        const dbVariants = await productRepository.getProductVariants(productId)
+        const variantIds = (dbVariants || []).map((v) => v.id)
+        if (variantIds.length > 0) {
+          const { getErpDb } = await import('@/modules/erp/server-db')
+          await getErpDb().from('cart_items').delete().in('variant_id', variantIds)
+        }
+      }
+
+      await adminLogRepository.insertAdminActivityLog(
+        supabase,
+        'update',
+        'product',
+        productId,
+        `${isActive ? 'Activated' : 'Deactivated'} product ${prod?.name || productId}`
+      )
+
+      return ok({ slug: prod?.slug })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Update status error:', error)
-      return fail('Gagal memperbarui status produk', error.message)
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal memperbarui status produk')
     }
   }
 
-  async updateFeaturedStatus(productId: string, isFeatured: boolean): Promise<ApiResponse<null>> {
+  async updateFeaturedStatus(
+    productId: string,
+    isFeatured: boolean
+  ): Promise<ApiResponse<{ slug?: string }>> {
     try {
+      const supabase = await createServerClient()
+      const { data: prod } = await supabase
+        .from('products')
+        .select('name, slug')
+        .eq('id', productId)
+        .maybeSingle()
+
       await productRepository.adminUpdateFeaturedStatus(productId, isFeatured)
-      return ok(null)
+
+      await adminLogRepository.insertAdminActivityLog(
+        supabase,
+        'update',
+        'product',
+        productId,
+        `${isFeatured ? 'Featured' : 'Unfeatured'} product ${prod?.name || productId}`
+      )
+
+      return ok({ slug: prod?.slug })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Update featured error:', error)
-      return fail('Gagal memperbarui status featured', error.message)
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal memperbarui status featured')
     }
   }
 
@@ -260,6 +393,7 @@ export class AdminProductService {
           stock: v.stock,
           stock_my: v.stock_my ?? 0,
           is_active: v.is_active,
+          product_is_active: prod?.is_active !== false,
           product_name: prod?.name || 'Produk Tidak Ditemukan',
           product_slug: prod?.slug || '',
           category_name: prod?.categories?.name || null,
@@ -288,6 +422,11 @@ export class AdminProductService {
         is_active: data.is_active,
       })
 
+      if (!data.is_active) {
+        const { getErpDb } = await import('@/modules/erp/server-db')
+        await getErpDb().from('cart_items').delete().eq('variant_id', variantId)
+      }
+
       const supabase = await createServerClient()
       await adminLogRepository.insertAdminActivityLog(
         supabase,
@@ -301,7 +440,7 @@ export class AdminProductService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Update variant error:', error)
-      return fail('Gagal memperbarui varian produk', error.message)
+      return fail(ApiErrorCode.INTERNAL_ERROR, error.message || 'Gagal memperbarui varian produk')
     }
   }
 
@@ -310,6 +449,12 @@ export class AdminProductService {
   ): Promise<ApiResponse<null>> {
     try {
       await productRepository.adminBatchUpdateVariants(updates)
+
+      const deactivatedIds = updates.filter((u) => !u.is_active).map((u) => u.variantId)
+      if (deactivatedIds.length > 0) {
+        const { getErpDb } = await import('@/modules/erp/server-db')
+        await getErpDb().from('cart_items').delete().in('variant_id', deactivatedIds)
+      }
 
       const supabase = await createServerClient()
       await adminLogRepository.insertAdminActivityLog(
@@ -324,7 +469,10 @@ export class AdminProductService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       safeLogError('Batch update variants error:', error)
-      return fail('Gagal memperbarui daftar varian produk', error.message)
+      return fail(
+        ApiErrorCode.INTERNAL_ERROR,
+        error.message || 'Gagal memperbarui daftar varian produk'
+      )
     }
   }
 }

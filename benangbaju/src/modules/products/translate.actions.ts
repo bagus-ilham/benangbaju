@@ -229,6 +229,11 @@ export async function bulkTranslateEmptyProductsAction(batchSize = 5): Promise<{
       }
     }
 
+    if (translatedCount > 0) {
+      const { revalidateStorefrontCache } = await import('@/lib/cache-revalidation')
+      revalidateStorefrontCache(['products', 'catalog', 'homepage-data'])
+    }
+
     return {
       success: true,
       data: {

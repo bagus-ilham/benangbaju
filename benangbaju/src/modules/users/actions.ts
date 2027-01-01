@@ -44,7 +44,7 @@ export async function updateOwnProfileAction(input: { name: string; phone?: stri
   }
 }
 
-export async function getAdminCustomersAction(page = 1, limit = 20) {
+export async function getAdminCustomersAction(page = 1, limit = 200) {
   await requireAdmin()
   return adminCustomerService.adminGetCustomers(page, limit)
 }

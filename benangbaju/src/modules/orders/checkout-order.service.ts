@@ -74,7 +74,7 @@ export class CheckoutOrderService {
         supabase
           .from('carts')
           .select(
-            'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, products(weight_gram)))'
+            'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, is_active, products(name, weight_gram, is_active)))'
           )
           .eq('user_id', userId)
           .maybeSingle(),
@@ -138,6 +138,22 @@ export class CheckoutOrderService {
         return fail(ERROR_CODES.EMPTY_CART, 'Keranjang belanja kosong')
       }
 
+      // Reject inactive products or variants before calculating shipping or creating order
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      for (const ci of cartItems as any[]) {
+        const pv = Array.isArray(ci.product_variants) ? ci.product_variants[0] : ci.product_variants
+        const prod = pv ? (Array.isArray(pv.products) ? pv.products[0] : pv.products) : null
+        if (!pv || pv.is_active === false || prod?.is_active === false) {
+          const prodLabel = prod?.name ? `"${prod.name}"` : 'Salah satu produk'
+          return fail(
+            ERROR_CODES.VALIDATION_ERROR,
+            isMalaysia
+              ? `${prodLabel} is currently unavailable. Please review your shopping bag.`
+              : `Produk ${prodLabel} saat ini sedang dinonaktifkan. Silakan periksa kembali keranjang belanja Anda.`
+          )
+        }
+      }
+
       const totalWeight = calculateCartWeight(cartItems as CartItemWithWeight[])
 
       const selectedRate = await validateAndGetShippingRate(address.zone_id, totalWeight, params)
@@ -149,7 +165,7 @@ export class CheckoutOrderService {
       const cartResCheck = await supabase
         .from('carts')
         .select(
-          'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, products(weight_gram)))'
+          'id, cart_items(variant_id, quantity, product_variants(price, price_myr, stock, stock_my, weight_gram, is_active, products(name, weight_gram, is_active)))'
         )
         .eq('user_id', userId)
         .maybeSingle()

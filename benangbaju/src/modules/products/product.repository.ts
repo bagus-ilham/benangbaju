@@ -21,7 +21,7 @@ interface ResolvedPublicFilters {
 }
 
 const PUBLIC_VARIANT_IMAGE_RELATIONS = `
-  product_variants (id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my, is_active, product_variant_attrs(id, attr_name, attr_value)),
+  product_variants!inner (id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my, is_active, product_variant_attrs(id, attr_name, attr_value)),
   product_images (id, url, alt_text, sort_order, is_primary)
 `
 
@@ -29,15 +29,17 @@ async function resolvePublicFilterConstraints(
   supabase: StaticSupabase,
   filters: Pick<ProductFilters, 'categorySlug' | 'collectionSlug'>
 ): Promise<ResolvedPublicFilters> {
+  const now = new Date().toISOString()
   const [categoriesRes, collectionRes] = await Promise.all([
     filters.categorySlug
-      ? supabase.from('categories').select('id, slug, parent_id')
+      ? supabase.from('categories').select('id, slug, parent_id').eq('is_active', true)
       : Promise.resolve(null),
     filters.collectionSlug
       ? supabase
           .from('collection_products')
-          .select('product_id, collections!inner(id, slug)')
+          .select('product_id, collections!inner(id, slug, is_active, starts_at, ends_at)')
           .eq('collections.slug', filters.collectionSlug)
+          .eq('collections.is_active', true)
       : Promise.resolve(null),
   ])
 
@@ -56,7 +58,15 @@ async function resolvePublicFilterConstraints(
   }
 
   if (filters.collectionSlug) {
-    const pIds = collectionRes?.data?.map((j) => j.product_id) || []
+    const validRows = (collectionRes?.data || []).filter((j) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const col = Array.isArray((j as any).collections) ? (j as any).collections[0] : (j as any).collections
+      if (!col || col.is_active === false) return false
+      if (col.starts_at && col.starts_at > now) return false
+      if (col.ends_at && col.ends_at < now) return false
+      return true
+    })
+    const pIds = validRows.map((j) => j.product_id)
     if (pIds.length === 0) return { empty: true }
     collectionProductIds = pIds
   }
@@ -285,7 +295,7 @@ export class ProductRepository {
         `
         id, category_id, name, slug, description, short_description, description_en, short_description_en, care_guide_en, weight_gram, is_featured, created_at, size_guide, size_guide_inch, hs_code, care_guide, meta_title, meta_description,
         categories (name, slug),
-        product_variants (*, product_variant_attrs(*)),
+        product_variants!inner (*, product_variant_attrs(*)),
         product_images (*),
         product_marketplace_links (*),
         product_rating_summary (*)
@@ -326,7 +336,12 @@ export class ProductRepository {
 
   // --- Admin delegations (implemented in AdminProductRepository) ---
 
-  adminFindMany(params?: { page?: number; limit?: number; search?: string }) {
+  adminFindMany(params?: {
+    page?: number
+    limit?: number
+    search?: string
+    statusFilter?: 'all' | 'active' | 'inactive'
+  }) {
     return adminProductRepository.adminFindMany(params)
   }
 

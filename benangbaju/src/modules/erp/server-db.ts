@@ -121,7 +121,7 @@ export async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOp
   const { data, error } = await db
     .from('product_variants')
     .select(
-      'id, product_id, sku, name, price, stock, stock_my, stock_reject, stock_sample, stock_display, exclude_from_asset, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name, slug), product_variant_attrs(attr_name, attr_value)'
+      'id, product_id, sku, name, price, stock, stock_my, stock_reject, stock_sample, stock_display, exclude_from_asset, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name, slug, is_active), product_variant_attrs(attr_name, attr_value)'
     )
     .order('sku', { ascending: true })
 
@@ -129,13 +129,14 @@ export async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOp
     const { data: basic, error: bErr } = await db
       .from('product_variants')
       .select(
-        'id, product_id, sku, name, price, stock, stock_my, stock_reject, stock_sample, stock_display, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name, slug), product_variant_attrs(attr_name, attr_value)'
+        'id, product_id, sku, name, price, stock, stock_my, stock_reject, stock_sample, stock_display, is_active, hpp_cost, fabric_consumption_m, tailoring_cost, accessories_cost, products(name, slug, is_active), product_variant_attrs(attr_name, attr_value)'
       )
       .order('sku', { ascending: true })
     if (bErr) wrapErpDbError(bErr, 'Gagal memuat varian produk')
     return (basic || []).map((v) => {
       const prod = Array.isArray(v.products) ? v.products[0] : v.products
       const slug = (prod as { slug?: string } | null)?.slug || ''
+      const prodActive = (prod as { is_active?: boolean } | null)?.is_active !== false
       return {
         id: v.id,
         product_id: v.product_id,
@@ -158,7 +159,7 @@ export async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOp
         tailoring_cost: Number((v as { tailoring_cost?: number }).tailoring_cost ?? 30000),
         accessories_cost: Number((v as { accessories_cost?: number }).accessories_cost ?? 6500),
         exclude_from_asset: slug === 'customize-size',
-        is_active: Boolean(v.is_active),
+        is_active: Boolean(v.is_active) && prodActive,
       }
     })
   }
@@ -166,6 +167,7 @@ export async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOp
   return (data || []).map((v) => {
     const prod = Array.isArray(v.products) ? v.products[0] : v.products
     const slug = (prod as { slug?: string } | null)?.slug || ''
+    const prodActive = (prod as { is_active?: boolean } | null)?.is_active !== false
     return {
       id: v.id,
       product_id: v.product_id,
@@ -188,7 +190,7 @@ export async function fetchErpVariants(db: SupabaseClient): Promise<ErpVariantOp
       tailoring_cost: Number(v.tailoring_cost ?? 30000),
       accessories_cost: Number(v.accessories_cost ?? 6500),
       exclude_from_asset: Boolean((v as { exclude_from_asset?: boolean }).exclude_from_asset),
-      is_active: Boolean(v.is_active),
+      is_active: Boolean(v.is_active) && prodActive,
     }
   })
 }

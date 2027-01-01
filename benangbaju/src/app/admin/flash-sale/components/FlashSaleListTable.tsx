@@ -93,10 +93,11 @@ export function FlashSaleListTable({
                     <td className="py-4 px-4 text-center">
                       <button
                         onClick={() => onToggleActive(camp)}
-                        className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition rounded-full ${camp.is_active
-                            ? 'bg-neutral-900 text-white border border-neutral-900'
-                            : 'bg-brand-cream text-neutral-400 border border-neutral-200'
-                          }`}
+                        className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition rounded-full border ${
+                          camp.is_active
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-neutral-100 text-neutral-500 border-neutral-200 hover:bg-neutral-200'
+                        }`}
                       >
                         {camp.is_active ? 'Aktif' : 'Nonaktif'}
                       </button>

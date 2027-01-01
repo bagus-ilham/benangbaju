@@ -45,7 +45,7 @@ export function useAdminUpdateReviewStatus(): UseMutationResult<
       return res
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['reviews'])
+      invalidateAdminQueries(queryClient, ['reviews'], ['products'])
     },
   })
 }
@@ -64,7 +64,7 @@ export function useAdminReplyToReview(): UseMutationResult<
       return res
     },
     onSuccess: () => {
-      invalidateAdminQueries(queryClient, ['reviews'])
+      invalidateAdminQueries(queryClient, ['reviews'], ['products'])
     },
   })
 }

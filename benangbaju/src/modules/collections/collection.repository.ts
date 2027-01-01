@@ -53,7 +53,7 @@ export class CollectionRepository {
     return ok(data)
   }
 
-  async adminGetCollections(page = 1, limit = 20): Promise<ApiListResponse<AdminCollectionItem>> {
+  async adminGetCollections(page = 1, limit = 100): Promise<ApiListResponse<AdminCollectionItem>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1

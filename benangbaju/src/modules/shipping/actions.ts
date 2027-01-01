@@ -73,7 +73,7 @@ export async function calculateShippingRatesAction(zoneId: string, weightGram: n
 }
 
 // Admin Actions
-export async function adminGetShippingZonesAction(page = 1, limit = 20) {
+export async function adminGetShippingZonesAction(page = 1, limit = 100) {
   await requireAdmin()
   return adminShippingService.getShippingZones(page, limit)
 }
@@ -100,7 +100,7 @@ export async function adminDeleteShippingZoneAction(zoneId: string) {
   return adminShippingService.deleteShippingZone(zoneId)
 }
 
-export async function adminGetShippingRatesAction(page = 1, limit = 20) {
+export async function adminGetShippingRatesAction(page = 1, limit = 200) {
   await requireAdmin()
   return adminShippingService.getShippingRates(page, limit)
 }

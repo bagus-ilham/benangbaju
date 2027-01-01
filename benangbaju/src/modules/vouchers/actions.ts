@@ -30,7 +30,7 @@ export async function validateVoucherAction(code: string, subtotal: number, coun
 }
 
 // Admin Actions
-export async function getAdminVouchersAction(page = 1, limit = 20) {
+export async function getAdminVouchersAction(page = 1, limit = 100) {
   await requireAdmin()
   return voucherService.adminGetVouchers(page, limit)
 }

@@ -150,10 +150,10 @@ export function BannerListTable({
         render: (b) => (
           <button
             onClick={() => onToggleActive(b)}
-            className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition rounded-full ${
+            className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition rounded-full border ${
               b.is_active
-                ? 'bg-neutral-900 text-white border border-neutral-900'
-                : 'bg-brand-cream text-neutral-400 border border-neutral-200'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                : 'bg-neutral-100 text-neutral-500 border-neutral-200 hover:bg-neutral-200'
             }`}
           >
             {b.is_active ? 'Aktif' : 'Nonaktif'}

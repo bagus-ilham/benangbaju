@@ -20,9 +20,69 @@ function getR2Client(): S3Client | null {
 }
 
 /**
+ * Checks whether any remaining DB record still references `url` (e.g. after duplicating
+ * a product, category, collection, banner, or flash sale). Prevents deleting shared live assets.
+ */
+async function isImageUrlStillReferenced(
+  supabase: SupabaseClient,
+  url: string,
+  bucket: string
+): Promise<boolean> {
+  try {
+    if (bucket === 'products') {
+      const { count, error } = await supabase
+        .from('product_images')
+        .select('id', { count: 'exact', head: true })
+        .eq('url', url)
+      return !error && (count ?? 0) > 0
+    }
+    if (bucket === 'categories') {
+      const { count, error } = await supabase
+        .from('categories')
+        .select('id', { count: 'exact', head: true })
+        .eq('image_url', url)
+      return !error && (count ?? 0) > 0
+    }
+    if (bucket === 'collections') {
+      const { count, error } = await supabase
+        .from('collections')
+        .select('id', { count: 'exact', head: true })
+        .eq('image_url', url)
+      return !error && (count ?? 0) > 0
+    }
+    if (bucket === 'banners') {
+      const [desktopRes, mobileRes] = await Promise.all([
+        supabase
+          .from('banners')
+          .select('id', { count: 'exact', head: true })
+          .eq('image_url', url),
+        supabase
+          .from('banners')
+          .select('id', { count: 'exact', head: true })
+          .eq('image_mobile_url', url),
+      ])
+      const total =
+        (!desktopRes.error ? (desktopRes.count ?? 0) : 0) +
+        (!mobileRes.error ? (mobileRes.count ?? 0) : 0)
+      return total > 0
+    }
+    if (bucket === 'flash-sales') {
+      const { count, error } = await supabase
+        .from('flash_sales')
+        .select('id', { count: 'exact', head: true })
+        .eq('banner_url', url)
+      return !error && (count ?? 0) > 0
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+/**
  * Server-side image deletion helper.
- * Deletes R2 CDN assets directly via S3 SDK (avoiding relative fetch('/api/v1/upload') in Node.js)
- * and deletes legacy Supabase Storage assets via the provided Supabase client.
+ * Skips deletion if another database record still references the same URL (e.g. duplicated items).
+ * Deletes R2 CDN assets directly via S3 SDK and legacy Supabase Storage assets via Supabase client.
  */
 export async function deleteImageByUrlServer(
   supabase: SupabaseClient,
@@ -31,6 +91,10 @@ export async function deleteImageByUrlServer(
 ): Promise<void> {
   try {
     if (!url) return
+
+    if (await isImageUrlStillReferenced(supabase, url, bucket)) {
+      return
+    }
 
     if (url.startsWith(`${CDN_BASE_URL}/`)) {
       const key = url.slice(`${CDN_BASE_URL}/`.length)

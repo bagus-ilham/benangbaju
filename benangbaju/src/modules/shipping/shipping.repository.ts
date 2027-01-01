@@ -144,7 +144,7 @@ export class ShippingRepository {
     return data
   }
 
-  async adminGetShippingZones(page = 1, limit = 20) {
+  async adminGetShippingZones(page = 1, limit = 100) {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1
@@ -196,7 +196,7 @@ export class ShippingRepository {
     if (error) throw error
   }
 
-  async adminGetShippingRates(page = 1, limit = 20) {
+  async adminGetShippingRates(page = 1, limit = 200) {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1

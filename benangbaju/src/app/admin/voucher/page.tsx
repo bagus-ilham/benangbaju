@@ -10,7 +10,7 @@ import {
 import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
-import { formatLocalISO, formatDate, formatIDR } from '@/lib/utils/format'
+import { formatLocalISO, formatDate, formatIDR, getErrorMessage } from '@/lib/utils/format'
 import { formatMYR } from '@/lib/utils'
 import { Voucher } from '@/modules/vouchers/types'
 import { VoucherFormModal } from './components/VoucherFormModal'
@@ -134,14 +134,17 @@ export default function AdminVouchersPage(): React.JSX.Element {
   }
 
   const handleDelete = async (id: string) => {
-    if (confirm('Apakah Anda yakin ingin menonaktifkan voucher ini?')) {
+    if (
+      confirm(
+        'Apakah Anda yakin ingin menghapus permanen voucher ini? (Klik tombol Status Aktif/Nonaktif jika hanya ingin menonaktifkan)'
+      )
+    ) {
       try {
         await deleteMutation.mutateAsync(id)
-        toast.success('Voucher dinonaktifkan')
+        toast.success('Voucher berhasil dihapus')
         refetch()
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
       } catch (err) {
-        toast.error('Gagal menonaktifkan voucher')
+        toast.error(getErrorMessage(err, 'Gagal menghapus voucher'))
       }
     }
   }
@@ -257,10 +260,10 @@ export default function AdminVouchersPage(): React.JSX.Element {
             key={tab.key}
             type="button"
             onClick={() => setCountryFilter(tab.key as any)}
-            className={`px-3 py-1.5 rounded-xl font-bold transition whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xl font-bold transition whitespace-nowrap border ${
               countryFilter === tab.key
-                ? 'bg-neutral-900 text-white'
-                : 'bg-brand-cream border border-neutral-200 text-neutral-600 hover:border-neutral-300'
+                ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke/60 shadow-2xs'
+                : 'bg-brand-cream border-neutral-200 text-neutral-600 hover:border-neutral-300'
             }`}
           >
             {tab.label}
@@ -384,10 +387,10 @@ export default function AdminVouchersPage(): React.JSX.Element {
                     <td className="py-4 px-4 text-center">
                       <button
                         onClick={() => handleToggleActive(v)}
-                        className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition ${
+                        className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition rounded-full border ${
                           v.is_active
-                            ? 'bg-neutral-900 text-white border border-neutral-900'
-                            : 'bg-brand-cream text-neutral-400 border border-neutral-200'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-neutral-100 text-neutral-500 border-neutral-200 hover:bg-neutral-200'
                         }`}
                       >
                         {v.is_active ? 'Aktif' : 'Nonaktif'}

@@ -20,31 +20,42 @@ import {
   AdminSearchInput,
 } from '@/shared/components'
 import { SmartLink as Link, HandDrawnIcon } from '@/shared/components'
-import { cn } from '@/lib/utils'
+import { cn, getErrorMessage } from '@/lib/utils'
 import toast from 'react-hot-toast'
 import type { Column } from '@/shared/components/DataTable'
 import { bulkTranslateEmptyProductsAction } from '@/modules/products/translate.actions'
 
 export default function AdminProductListPage(): React.JSX.Element {
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [page, setPage] = useState(1)
   const [isBulkTranslating, setIsBulkTranslating] = useState(false)
   const limit = 10
 
-  const { data: dataRes, isLoading, isError, refetch } = useAdminProducts(page, limit, search)
+  const {
+    data: dataRes,
+    isLoading,
+    isError,
+    refetch,
+  } = useAdminProducts(page, limit, search, statusFilter)
 
   const deleteMutation = useAdminDeleteProduct()
   const updateActiveStatusMutation = useAdminUpdateProductActiveStatus()
   const updateFeaturedStatusMutation = useAdminUpdateProductFeaturedStatus()
 
   const handleToggleActive = useCallback(
-    async (productId: string, currentStatus: boolean) => {
+    async (productId: string, currentStatus: boolean, productName?: string) => {
+      const nextStatus = !currentStatus
       try {
-        await updateActiveStatusMutation.mutateAsync({ productId, isActive: !currentStatus })
-        toast.success('Status aktif berhasil diubah')
+        await updateActiveStatusMutation.mutateAsync({ productId, isActive: nextStatus })
+        toast.success(
+          nextStatus
+            ? `Produk${productName ? ` "${productName}"` : ''} berhasil diaktifkan`
+            : `Produk${productName ? ` "${productName}"` : ''} berhasil dinonaktifkan`
+        )
         refetch()
-      } catch {
-        toast.error('Gagal memperbarui status')
+      } catch (err) {
+        toast.error(getErrorMessage(err, 'Gagal memperbarui status produk'))
       }
     },
     [updateActiveStatusMutation, refetch]
@@ -56,22 +67,26 @@ export default function AdminProductListPage(): React.JSX.Element {
         await updateFeaturedStatusMutation.mutateAsync({ productId, isFeatured: !currentStatus })
         toast.success('Status unggulan berhasil diubah')
         refetch()
-      } catch {
-        toast.error('Gagal memperbarui status unggulan')
+      } catch (err) {
+        toast.error(getErrorMessage(err, 'Gagal memperbarui status unggulan'))
       }
     },
     [updateFeaturedStatusMutation, refetch]
   )
 
   const handleDeleteProduct = useCallback(
-    async (id: string) => {
-      if (confirm('Apakah Anda yakin ingin menonaktifkan produk ini?')) {
+    async (id: string, name: string) => {
+      if (
+        confirm(
+          `Hapus permanen produk "${name}" beserta gambarnya?\n\nCatatan: Produk yang sudah memiliki riwayat Pesanan / Stock Opname tidak dapat dihapus permanen (gunakan opsi Nonaktifkan Produk).`
+        )
+      ) {
         try {
           await deleteMutation.mutateAsync(id)
-          toast.success('Produk dinonaktifkan')
+          toast.success(`Produk "${name}" berhasil dihapus permanen`)
           refetch()
-        } catch {
-          toast.error('Gagal menonaktifkan produk')
+        } catch (err) {
+          toast.error(getErrorMessage(err, 'Gagal menghapus produk'))
         }
       }
     },
@@ -80,7 +95,9 @@ export default function AdminProductListPage(): React.JSX.Element {
 
   const handleBulkTranslate = useCallback(async () => {
     setIsBulkTranslating(true)
-    toast.loading('Menerjemahkan produk yang belum memiliki teks Inggris...', { id: 'bulk-translate' })
+    toast.loading('Menerjemahkan produk yang belum memiliki teks Inggris...', {
+      id: 'bulk-translate',
+    })
     try {
       const res = await bulkTranslateEmptyProductsAction(5)
       if (!res.success || !res.data) {
@@ -123,7 +140,12 @@ export default function AdminProductListPage(): React.JSX.Element {
           return (
             <div>
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-semibold text-neutral-900 text-sm block hover:text-neutral-600 transition">
+                <span
+                  className={cn(
+                    'font-semibold text-sm block transition',
+                    p.is_active ? 'text-neutral-900 hover:text-neutral-600' : 'text-neutral-400'
+                  )}
+                >
                   {p.name}
                 </span>
                 {hasEnglish && (
@@ -156,7 +178,9 @@ export default function AdminProductListPage(): React.JSX.Element {
           return (
             <span
               className={
-                totalStock === 0 ? 'text-red-500 bg-red-50 px-2 py-0.5 font-bold' : 'font-bold'
+                totalStock === 0
+                  ? 'text-red-500 bg-red-50 px-2 py-0.5 rounded font-bold'
+                  : 'font-bold'
               }
             >
               {totalStock}
@@ -194,11 +218,16 @@ export default function AdminProductListPage(): React.JSX.Element {
         className: 'text-center',
         render: (p) => (
           <button
-            onClick={() => handleToggleActive(p.id, p.is_active)}
-            className={`inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 transition ${p.is_active
-                ? 'bg-neutral-900 text-white border border-neutral-900'
-                : 'bg-brand-cream text-neutral-400 border border-neutral-200'
-              }`}
+            type="button"
+            onClick={() => handleToggleActive(p.id, p.is_active, p.name)}
+            disabled={updateActiveStatusMutation.isPending}
+            title={p.is_active ? 'Klik untuk menonaktifkan produk' : 'Klik untuk mengaktifkan produk'}
+            className={cn(
+              'inline-flex items-center text-[10px] uppercase font-bold tracking-widest px-2.5 py-1 rounded-full border transition',
+              p.is_active
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                : 'bg-neutral-100 text-neutral-500 border-neutral-200 hover:bg-neutral-200'
+            )}
           >
             {p.is_active ? 'Aktif' : 'Nonaktif'}
           </button>
@@ -221,11 +250,13 @@ export default function AdminProductListPage(): React.JSX.Element {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="right">
-                <Link href={`/produk/${p.slug}`} target="_blank">
-                  <DropdownMenuItem>
-                    <HandDrawnIcon name="eye" className="h-3.5 w-3.5 mr-1" /> Lihat di Web
-                  </DropdownMenuItem>
-                </Link>
+                {p.is_active && (
+                  <Link href={`/produk/${p.slug}`} target="_blank">
+                    <DropdownMenuItem>
+                      <HandDrawnIcon name="eye" className="h-3.5 w-3.5 mr-1" /> Lihat di Web
+                    </DropdownMenuItem>
+                  </Link>
+                )}
                 <Link href={`/admin/produk/tambah?duplicate=${p.id}`}>
                   <DropdownMenuItem>
                     <HandDrawnIcon name="copy" className="h-3.5 w-3.5 mr-1" /> Duplikat
@@ -236,8 +267,15 @@ export default function AdminProductListPage(): React.JSX.Element {
                     <HandDrawnIcon name="edit" className="h-3.5 w-3.5 mr-1" /> Edit
                   </DropdownMenuItem>
                 </Link>
-                <DropdownMenuItem destructive onClick={() => handleDeleteProduct(p.id)}>
-                  <HandDrawnIcon name="trash" className="h-3.5 w-3.5 mr-1" /> Nonaktifkan
+                <DropdownMenuItem onClick={() => handleToggleActive(p.id, p.is_active, p.name)}>
+                  <HandDrawnIcon
+                    name={p.is_active ? 'close' : 'check-circle'}
+                    className="h-3.5 w-3.5 mr-1"
+                  />{' '}
+                  {p.is_active ? 'Nonaktifkan Produk' : 'Aktifkan Produk'}
+                </DropdownMenuItem>
+                <DropdownMenuItem destructive onClick={() => handleDeleteProduct(p.id, p.name)}>
+                  <HandDrawnIcon name="trash" className="h-3.5 w-3.5 mr-1" /> Hapus Permanen
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -245,7 +283,7 @@ export default function AdminProductListPage(): React.JSX.Element {
         ),
       },
     ],
-    [handleToggleActive, handleToggleFeatured, handleDeleteProduct]
+    [handleToggleActive, handleToggleFeatured, handleDeleteProduct, updateActiveStatusMutation.isPending]
   )
 
   return (
@@ -254,7 +292,7 @@ export default function AdminProductListPage(): React.JSX.Element {
         title="Daftar Produk"
         subtitle="Kelola katalog produk, harga, varian, dan stok."
       >
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="outline"
@@ -266,8 +304,12 @@ export default function AdminProductListPage(): React.JSX.Element {
             {isBulkTranslating ? 'Menerjemahkan...' : '✨ Bulk Translate (EN)'}
           </Button>
           <Link href="/admin/stok-harga">
-            <Button variant="outline" className="text-xs uppercase font-bold tracking-widest flex items-center py-3 px-4 border-neutral-300">
-              <HandDrawnIcon name="tag" className="h-3.5 w-3.5 mr-1.5 text-brand-plum" /> Quick Stok & Harga
+            <Button
+              variant="outline"
+              className="text-xs uppercase font-bold tracking-widest flex items-center py-3 px-4 border-neutral-300"
+            >
+              <HandDrawnIcon name="tag" className="h-3.5 w-3.5 mr-1.5 text-brand-plum" /> Quick Stok
+              & Harga
             </Button>
           </Link>
           <Link href="/admin/produk/tambah">
@@ -279,15 +321,44 @@ export default function AdminProductListPage(): React.JSX.Element {
       </AdminPageHeader>
 
       {/* Filters Toolbar */}
-      <div className="flex bg-brand-cream border border-neutral-200 p-4 rounded-2xl items-center space-x-3 shadow-sm">
-        <AdminSearchInput
-          placeholder="Cari nama produk..."
-          value={search}
-          onChange={(val) => {
-            setSearch(val)
-            setPage(1)
-          }}
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-brand-cream border border-neutral-200 p-4 rounded-2xl shadow-sm">
+        <div className="flex-1 max-w-md">
+          <AdminSearchInput
+            placeholder="Cari nama produk atau SKU..."
+            value={search}
+            onChange={(val) => {
+              setSearch(val)
+              setPage(1)
+            }}
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-white/80 border border-neutral-200 p-1 rounded-xl text-xs font-semibold">
+          {(
+            [
+              { key: 'all', label: 'Semua' },
+              { key: 'active', label: 'Aktif' },
+              { key: 'inactive', label: 'Nonaktif' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(tab.key)
+                setPage(1)
+              }}
+              className={cn(
+                'px-3 py-1.5 rounded-lg transition text-xs font-bold',
+                statusFilter === tab.key
+                  ? 'bg-brand-gold text-brand-plum border border-brand-gold-stroke/60 shadow-2xs'
+                  : 'text-neutral-500 hover:text-neutral-800'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Main Table */}
@@ -312,8 +383,8 @@ export default function AdminProductListPage(): React.JSX.Element {
             isLoading={isLoading}
             emptyTitle="Tidak ada produk ditemukan"
             emptyDescription={
-              search
-                ? 'Coba gunakan kata kunci pencarian yang berbeda.'
+              search || statusFilter !== 'all'
+                ? 'Coba gunakan kata kunci pencarian atau filter status yang berbeda.'
                 : 'Katalog produk masih kosong.'
             }
             className="border-0"

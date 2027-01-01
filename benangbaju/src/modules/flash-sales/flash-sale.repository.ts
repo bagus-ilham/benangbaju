@@ -19,9 +19,9 @@ export class FlashSaleRepository {
     for (const item of itemsList) {
       if (!item) continue
       const pv = item.product_variants as any
-      if (!pv) continue
+      if (!pv || pv.is_active === false) continue
       const prod = pv.products as any
-      if (!prod) continue
+      if (!prod || prod.is_active === false) continue
 
       const rawImages = prod.product_images as any
       const imagesList = Array.isArray(rawImages) ? rawImages : []
@@ -89,9 +89,9 @@ export class FlashSaleRepository {
           flash_sale_items (
             id, flash_sale_id, variant_id, original_price, sale_price, original_price_myr, sale_price_myr, discount_percent, quota, sold_count,
             product_variants (
-              id, sku, name, price, price_myr, stock, stock_my,
+              id, sku, name, price, price_myr, stock, stock_my, is_active,
               products (
-                id, name, slug,
+                id, name, slug, is_active,
                 product_images (url, alt_text, is_primary)
               )
             )
@@ -131,7 +131,7 @@ export class FlashSaleRepository {
     return ok(matched || null)
   }
 
-  async adminGetFlashSales(page = 1, limit = 20): Promise<ApiListResponse<AdminFlashSaleListItem>> {
+  async adminGetFlashSales(page = 1, limit = 100): Promise<ApiListResponse<AdminFlashSaleListItem>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1

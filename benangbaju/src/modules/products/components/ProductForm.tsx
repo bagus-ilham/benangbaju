@@ -52,6 +52,7 @@ export interface InitialProductImage {
 }
 
 export interface InitialProductLink {
+  id?: string
   platform: string
   url: string
   label: string | null

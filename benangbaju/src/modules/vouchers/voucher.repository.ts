@@ -55,7 +55,7 @@ export class VoucherRepository {
     throw new Error('Format respon voucher tidak valid.')
   }
 
-  async adminGetVouchers(page = 1, limit = 20): Promise<{ data: Voucher[]; count: number }> {
+  async adminGetVouchers(page = 1, limit = 100): Promise<{ data: Voucher[]; count: number }> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1
@@ -201,7 +201,9 @@ export class VoucherRepository {
     if (error) {
       safeLogError('Error deleting voucher:', error)
       if (error.code === '23503') {
-        throw new Error('Voucher telah digunakan pada riwayat pesanan dan tidak dapat dihapus.')
+        throw new Error(
+          'Voucher telah digunakan pada riwayat pesanan sehingga tidak dapat dihapus permanen. Klik tombol Status (Aktif/Nonaktif) untuk menonaktifkan voucher.'
+        )
       }
       throw error
     }

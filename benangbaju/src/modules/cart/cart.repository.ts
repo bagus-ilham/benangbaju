@@ -64,9 +64,9 @@ export class CartRepository {
         `
           id, variant_id, quantity,
           product_variants (
-            id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my,
+            id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my, is_active,
             product_variant_attrs (attr_name, attr_value),
-            products (name, slug, product_images (url, is_primary))
+            products (name, slug, is_active, product_images (url, is_primary))
           )
         `
       )
@@ -75,16 +75,39 @@ export class CartRepository {
     if (error) throw error
     if (!data || data.length === 0) return []
 
-    // Check active flash sales for items in cart
+    // Prune cart items pointing to deactivated products or deactivated variants
+    const staleCartItemIds: string[] = []
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const variantIds = data.map((ci: any) => ci.variant_id).filter(Boolean)
+    const activeData = (data as any[]).filter((item) => {
+      const pv = Array.isArray(item.product_variants)
+        ? item.product_variants[0]
+        : item.product_variants
+      const prod = pv
+        ? Array.isArray(pv.products)
+          ? pv.products[0]
+          : pv.products
+        : null
+      if (!pv || pv.is_active === false || !prod || prod.is_active === false) {
+        if (item.id) staleCartItemIds.push(item.id)
+        return false
+      }
+      return true
+    })
+
+    if (staleCartItemIds.length > 0) {
+      await supabase.from('cart_items').delete().in('id', staleCartItemIds)
+    }
+
+    if (activeData.length === 0) return []
+
+    // Check active flash sales for items in cart
+    const variantIds = activeData.map((ci) => ci.variant_id).filter(Boolean)
     const flashMap = new Map<string, number>()
     const flashMyrMap = new Map<string, number>()
 
     if (variantIds.length > 0) {
       const qtyByVariant = new Map<string, number>()
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      for (const ci of data as any[]) {
+      for (const ci of activeData) {
         if (ci.variant_id) {
           qtyByVariant.set(ci.variant_id, Number(ci.quantity) || 1)
         }
@@ -124,8 +147,7 @@ export class CartRepository {
       }
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return data.map((item: any) => ({
+    return activeData.map((item) => ({
       ...item,
       flash_sale_price: flashMap.get(item.variant_id),
       flash_sale_price_myr: flashMyrMap.get(item.variant_id),

@@ -26,11 +26,12 @@ import { ApiListResponse } from '@/lib/api-response'
 export function useAdminProducts(
   page = 1,
   limit = 20,
-  search = ''
+  search = '',
+  statusFilter: 'all' | 'active' | 'inactive' = 'all'
 ): UseQueryResult<ApiListResponse<AdminProductListItem>, Error> {
   return useQuery({
-    queryKey: ['admin', 'products', page, limit, search],
-    queryFn: () => adminGetProductsAction({ page, limit, search }),
+    queryKey: ['admin', 'products', page, limit, search, statusFilter],
+    queryFn: () => adminGetProductsAction({ page, limit, search, statusFilter }),
   })
 }
 

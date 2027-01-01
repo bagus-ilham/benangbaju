@@ -7,7 +7,7 @@ import { createServerClient } from '@/lib/supabase/server'
 import { adminLogRepository } from '@/modules/admin-logs/admin-log.repository'
 
 export class AdminShippingService {
-  async getShippingZones(page = 1, limit = 20): Promise<ApiListResponse<ShippingZone>> {
+  async getShippingZones(page = 1, limit = 100): Promise<ApiListResponse<ShippingZone>> {
     try {
       const { data, count } = await shippingRepository.adminGetShippingZones(page, limit)
 
@@ -118,7 +118,7 @@ export class AdminShippingService {
     }
   }
 
-  async getShippingRates(page = 1, limit = 20): Promise<ApiListResponse<ShippingRate>> {
+  async getShippingRates(page = 1, limit = 200): Promise<ApiListResponse<ShippingRate>> {
     try {
       const { data, count } = await shippingRepository.adminGetShippingRates(page, limit)
 

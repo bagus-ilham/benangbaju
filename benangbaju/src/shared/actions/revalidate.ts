@@ -6,8 +6,14 @@ import { requireAdmin } from '@/lib/auth-guard'
 export async function revalidateCacheTag(tag: string, profile?: string): Promise<void> {
   await requireAdmin()
   const defaultProfile =
-    tag === 'homepage-data' || tag === 'banners' || tag === 'settings' || tag === 'flash-sales'
-      ? 'hours'
-      : 'weeks'
+    tag === 'flash-sales' || tag === 'catalog'
+      ? 'minutes'
+      : tag === 'homepage-data' ||
+          tag === 'banners' ||
+          tag === 'settings' ||
+          tag === 'cms-pages' ||
+          tag.startsWith('cms-page-')
+        ? 'hours'
+        : 'weeks'
   revalidateTag(tag, profile || defaultProfile)
 }

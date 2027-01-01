@@ -2,8 +2,9 @@
 
 import { flashSaleService } from './flash-sale.service'
 import { requireAdmin } from '@/lib/auth-guard'
+import { revalidateStorefrontCache } from '@/lib/cache-revalidation'
 
-export async function adminGetFlashSalesAction(page = 1, limit = 20) {
+export async function adminGetFlashSalesAction(page = 1, limit = 100) {
   await requireAdmin()
   return flashSaleService.adminGetFlashSales(page, limit)
 }
@@ -28,7 +29,11 @@ export async function adminCreateFlashSaleAction(
   }[]
 ) {
   await requireAdmin()
-  return flashSaleService.adminCreateFlashSale(saleData, items)
+  const res = await flashSaleService.adminCreateFlashSale(saleData, items)
+  if (res.success) {
+    revalidateStorefrontCache(['flash-sales', 'products', 'homepage-data'], ['/', '/flash-sale'])
+  }
+  return res
 }
 
 export async function adminUpdateFlashSaleAction(
@@ -52,10 +57,18 @@ export async function adminUpdateFlashSaleAction(
   }[]
 ) {
   await requireAdmin()
-  return flashSaleService.adminUpdateFlashSale(saleId, saleData, items)
+  const res = await flashSaleService.adminUpdateFlashSale(saleId, saleData, items)
+  if (res.success) {
+    revalidateStorefrontCache(['flash-sales', 'products', 'homepage-data'], ['/', '/flash-sale'])
+  }
+  return res
 }
 
 export async function adminDeleteFlashSaleAction(saleId: string) {
   await requireAdmin()
-  return flashSaleService.adminDeleteFlashSale(saleId)
+  const res = await flashSaleService.adminDeleteFlashSale(saleId)
+  if (res.success) {
+    revalidateStorefrontCache(['flash-sales', 'products', 'homepage-data'], ['/', '/flash-sale'])
+  }
+  return res
 }

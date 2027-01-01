@@ -372,4 +372,45 @@ describe('createSecureOrderAction', () => {
     }
     expect(lockDeleteEq).toHaveBeenCalledWith('user_id', 'user-1')
   })
+
+  it('rejects checkout immediately if a cart item belongs to a deactivated product', async () => {
+    const { supabase, lockDeleteEq } = buildMockSupabase({
+      address: { id: 'addr-1', zone_id: 'z-id', country_code: 'ID' },
+      firstCartItems: [
+        {
+          variant_id: 'v-free',
+          quantity: 1,
+          product_variants: {
+            price: 1,
+            stock: 10,
+            weight_gram: 100,
+            is_active: true,
+            products: { name: 'Free Items', weight_gram: 100, is_active: false },
+          },
+        },
+      ],
+    })
+
+    vi.spyOn(authGuard, 'requireAuth').mockResolvedValue({
+      user: { id: 'user-1' } as any,
+      profile: {} as any,
+      supabase: supabase as any,
+    })
+
+    const res = await createSecureOrderAction({
+      userId: 'user-1',
+      addressId: 'addr-1',
+      courierName: 'JNE',
+      shippingCost: 15000,
+      paymentChannel: 'QRIS',
+    })
+
+    expect(res.success).toBe(false)
+    if (!res.success) {
+      expect(res.error?.code).toBe('VALIDATION_ERROR')
+      expect(res.error?.message).toContain('Free Items')
+    }
+    expect(mockCreateOrder).not.toHaveBeenCalled()
+    expect(lockDeleteEq).toHaveBeenCalledWith('user_id', 'user-1')
+  })
 })

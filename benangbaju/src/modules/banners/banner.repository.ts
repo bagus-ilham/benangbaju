@@ -34,7 +34,7 @@ export class BannerRepository {
     return paginated(data || [], page, limit, count || 0)
   }
 
-  async adminGetBanners(page = 1, limit = 20): Promise<ApiListResponse<Banner>> {
+  async adminGetBanners(page = 1, limit = 100): Promise<ApiListResponse<Banner>> {
     const supabase = await createServerClient()
     const from = (page - 1) * limit
     const to = from + limit - 1

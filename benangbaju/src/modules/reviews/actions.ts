@@ -2,6 +2,7 @@
 
 import { reviewService } from './review.service'
 import { requireAdmin, requireAuth } from '@/lib/auth-guard'
+import { revalidateStorefrontCache } from '@/lib/cache-revalidation'
 import { SubmitReviewParams } from './types'
 
 // Public Actions
@@ -19,7 +20,7 @@ export async function submitReviewAction(params: Omit<SubmitReviewParams, 'userI
 }
 
 // Admin Actions
-export async function getAdminReviewsAction(page = 1, limit = 20) {
+export async function getAdminReviewsAction(page = 1, limit = 100) {
   await requireAdmin()
   return reviewService.adminGetReviews(page, limit)
 }
@@ -29,12 +30,20 @@ export async function updateAdminReviewStatusAction(
   status: 'pending' | 'approved' | 'rejected' | 'hidden'
 ) {
   await requireAdmin()
-  return reviewService.adminUpdateReviewStatus(reviewId, status)
+  const res = await reviewService.adminUpdateReviewStatus(reviewId, status)
+  if (res.success) {
+    revalidateStorefrontCache(['products'])
+  }
+  return res
 }
 
 export async function adminReplyToReviewAction(reviewId: string, body: string) {
   const { user } = await requireAdmin()
-  return reviewService.adminReplyToReview(reviewId, body, user.id)
+  const res = await reviewService.adminReplyToReview(reviewId, body, user.id)
+  if (res.success) {
+    revalidateStorefrontCache(['products'])
+  }
+  return res
 }
 
 export async function voteReviewHelpfulAction(reviewId: string) {
@@ -43,5 +52,9 @@ export async function voteReviewHelpfulAction(reviewId: string) {
 
 export async function adminToggleReviewPinnedAction(reviewId: string, isPinned: boolean) {
   await requireAdmin()
-  return reviewService.adminTogglePinned(reviewId, isPinned)
+  const res = await reviewService.adminTogglePinned(reviewId, isPinned)
+  if (res.success) {
+    revalidateStorefrontCache(['products'])
+  }
+  return res
 }

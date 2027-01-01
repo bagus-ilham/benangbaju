@@ -163,6 +163,7 @@ export interface AdminVariantListItem {
   stock: number
   stock_my: number
   is_active: boolean
+  product_is_active?: boolean
   product_name: string
   product_slug: string
   category_name: string | null

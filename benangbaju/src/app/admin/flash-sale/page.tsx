@@ -13,7 +13,7 @@ import { FlashSaleListTable, FlashSaleFormModal, type FlashSaleFormItem } from '
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
-import { formatLocalISO } from '@/lib/utils/format'
+import { formatLocalISO, getErrorMessage } from '@/lib/utils/format'
 import { revalidateCacheTag } from '@/shared/actions/revalidate'
 
 const supabase = createBrowserClient()
@@ -39,14 +39,15 @@ export default function AdminFlashSalesPage(): React.JSX.Element {
   const updateMutation = useAdminUpdateFlashSale()
   const deleteMutation = useAdminDeleteFlashSale()
 
-  // Fetch all variants for choosing
+  // Fetch all active variants belonging to active products for choosing
   const { data: allVariants = [] } = useQuery({
     queryKey: ['admin', 'all-variants-simple'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('product_variants')
-        .select('id, name, price, price_myr, stock, stock_my, sku, products(name)')
+        .select('id, name, price, price_myr, stock, stock_my, sku, products!inner(name, is_active)')
         .eq('is_active', true)
+        .eq('products.is_active', true)
         .order('sku')
       if (error) throw error
       return data || []
@@ -168,14 +169,17 @@ export default function AdminFlashSalesPage(): React.JSX.Element {
   }
 
   const handleDelete = async (id: string) => {
-    if (confirm('Apakah Anda yakin ingin menonaktifkan Flash Sale ini?')) {
+    if (
+      confirm(
+        'Apakah Anda yakin ingin menghapus permanen Flash Sale ini? (Klik tombol Status Aktif/Nonaktif jika hanya ingin menonaktifkan)'
+      )
+    ) {
       try {
         await deleteMutation.mutateAsync(id)
-        toast.success('Flash Sale dinonaktifkan')
+        toast.success('Flash Sale berhasil dihapus')
         refetch()
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
       } catch (err) {
-        toast.error('Gagal menonaktifkan campaign')
+        toast.error(getErrorMessage(err, 'Gagal menghapus Flash Sale'))
       }
     }
   }
