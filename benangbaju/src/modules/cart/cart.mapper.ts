@@ -1,4 +1,5 @@
 import { LocalCartItem } from './cart.types'
+import { formatVariantDisplayName } from '@/lib/utils/format'
 
 export function mapDbCartItemToLocal(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -34,7 +35,9 @@ export function mapDbCartItemToLocal(
     pv && !Array.isArray(pv) && pv.compare_price_myr != null && Number(pv.compare_price_myr) > 0
       ? Number(pv.compare_price_myr)
       : null
-  const pvName = pv && !Array.isArray(pv) && typeof pv.name === 'string' ? pv.name : ''
+  const pvRawName = pv && !Array.isArray(pv) && typeof pv.name === 'string' ? pv.name : ''
+  const pvAttrs = pv && !Array.isArray(pv) ? pv.product_variant_attrs : null
+  const pvName = formatVariantDisplayName(pvRawName, pvSku, pvAttrs)
 
   const effectivePrice = flashPrice != null ? flashPrice : pvPrice
   const effectiveComparePrice =

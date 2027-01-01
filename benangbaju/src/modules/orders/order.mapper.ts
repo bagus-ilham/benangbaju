@@ -1,4 +1,5 @@
 import { Order, OrderItem, OrderShipping, PaymentInfo } from './types'
+import { formatVariantDisplayName } from '@/lib/utils/format'
 
 export function mapOrder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,7 +36,11 @@ export function mapOrder(
       variant_id: item.variant_id || '',
       flash_sale_item_id: item.flash_sale_item_id,
       product_name: item.product_name,
-      variant_name: item.variant_name,
+      variant_name: formatVariantDisplayName(
+        item.variant_name,
+        item.sku,
+        pv?.product_variant_attrs
+      ),
       sku: item.sku,
       price: item.price,
       quantity: item.quantity,

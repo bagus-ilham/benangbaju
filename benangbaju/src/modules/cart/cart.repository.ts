@@ -65,6 +65,7 @@ export class CartRepository {
           id, variant_id, quantity,
           product_variants (
             id, sku, name, price, compare_price, price_myr, compare_price_myr, stock, stock_my,
+            product_variant_attrs (attr_name, attr_value),
             products (name, slug, product_images (url, is_primary))
           )
         `

@@ -1,4 +1,5 @@
 import { ProductVariant, ProductImage, ProductListItem } from './types'
+import { formatVariantDisplayName } from '@/lib/utils/format'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapCategory(rawCat: any): { name: string; slug: string } | null {
@@ -15,7 +16,9 @@ export function mapVariants(rawVariants: any, includeAttrs = true): ProductVaria
   return variantsList.map((v: any) => ({
     id: v.id,
     sku: v.sku,
-    name: v.name,
+    name: includeAttrs
+      ? formatVariantDisplayName(v.name, v.sku, v.product_variant_attrs)
+      : v.name,
     price: Number(v.price) || 0,
     compare_price: v.compare_price != null ? Number(v.compare_price) : null,
     price_myr: v.price_myr != null ? Number(v.price_myr) : null,

@@ -208,3 +208,25 @@ export function getErrorMessage(error: unknown, fallbackMessage = 'Terjadi kesal
   }
   return fallbackMessage
 }
+
+/**
+ * Builds a clear human-readable variant label from product_variant_attrs
+ * (e.g. "Broken White • S-M" or "Milk") instead of generic "Warna".
+ */
+export function formatVariantDisplayName(
+  rawName: string | null | undefined,
+  sku: string | null | undefined,
+  attrs?: Array<{ attr_name?: string | null; attr_value?: string | null }> | null
+): string {
+  const validAttrs = (Array.isArray(attrs) ? attrs : [])
+    .map((a) => (a?.attr_value || '').trim())
+    .filter(Boolean)
+  if (validAttrs.length > 0) {
+    return validAttrs.join(' • ')
+  }
+  const cleanName = (rawName || '').trim()
+  if (cleanName && cleanName.toLowerCase() !== 'warna') {
+    return cleanName
+  }
+  return (sku || '').trim() || cleanName || 'Default'
+}

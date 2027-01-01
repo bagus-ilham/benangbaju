@@ -1,6 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { revalidateTag } from 'next/cache'
+import { formatVariantDisplayName } from '@/lib/utils/format'
 import type { CashWallet, ErpVariantOption, StockBucket } from './types'
+
+export { formatVariantDisplayName }
 
 export const BUCKET_COLUMN_MAP: Record<
   StockBucket,
@@ -10,28 +13,6 @@ export const BUCKET_COLUMN_MAP: Record<
   reject: 'stock_reject',
   sample: 'stock_sample',
   display: 'stock_display',
-}
-
-/**
- * Builds a clear human-readable variant label from product_variant_attrs
- * (e.g. "Broken White • S-M" or "Bat Orchid • Pre-Order") instead of generic "Warna".
- */
-export function formatVariantDisplayName(
-  rawName: string | null | undefined,
-  sku: string | null | undefined,
-  attrs?: Array<{ attr_name?: string | null; attr_value?: string | null }> | null
-): string {
-  const validAttrs = (Array.isArray(attrs) ? attrs : [])
-    .map((a) => (a?.attr_value || '').trim())
-    .filter(Boolean)
-  if (validAttrs.length > 0) {
-    return validAttrs.join(' • ')
-  }
-  const cleanName = (rawName || '').trim()
-  if (cleanName && cleanName.toLowerCase() !== 'warna') {
-    return cleanName
-  }
-  return (sku || '').trim() || cleanName || 'Default'
 }
 
 /**
