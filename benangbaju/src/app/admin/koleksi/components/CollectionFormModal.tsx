@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import { Modal, Input, Textarea, Checkbox, Switch, Button } from '@/shared/components'
 import toast from 'react-hot-toast'
 import { uploadImage } from '@/lib/supabase/storage'
@@ -32,6 +32,24 @@ export function CollectionFormModal({
   isPending,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 }: any) {
+  const [productSearch, setProductSearch] = useState('')
+  const [onlySelected, setOnlySelected] = useState(false)
+
+  const selectedCount = useMemo(
+    () => Object.values(selectedProductIds || {}).filter(Boolean).length,
+    [selectedProductIds]
+  )
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (allProducts || []).filter((p: any) => {
+      if (onlySelected && !selectedProductIds?.[p.id]) return false
+      if (q && !String(p.name || '').toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [allProducts, productSearch, onlySelected, selectedProductIds])
+
   return (
     <Modal
       isOpen={isOpen}
@@ -129,17 +147,34 @@ export function CollectionFormModal({
           />
         </div>
 
-        {/* Linking Products Checkbox Grid */}
+        {/* Linking Products Checkbox Grid with Search */}
         <div className="space-y-2 pt-2 border-t border-neutral-100">
-          <label className="block text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-2">
-            Pilih Produk untuk Dikaitkan
-          </label>
-          <div className="border border-neutral-200 p-3 max-h-40 overflow-y-auto space-y-2 rounded-xl">
-            {allProducts.length === 0 ? (
-              <p className="text-neutral-400 italic">Belum ada produk aktif.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-neutral-500 uppercase tracking-wider">
+              Pilih Produk untuk Dikaitkan ({selectedCount} dipilih)
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-neutral-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlySelected}
+                onChange={(e) => setOnlySelected(e.target.checked)}
+              />
+              <span>Hanya yang dipilih</span>
+            </label>
+          </div>
+          <input
+            type="text"
+            value={productSearch}
+            onChange={(e) => setProductSearch(e.target.value)}
+            placeholder="Cari nama produk..."
+            className="w-full rounded-xl border border-neutral-300 px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-brand-plum/30"
+          />
+          <div className="border border-neutral-200 p-3 max-h-48 overflow-y-auto space-y-2 rounded-xl bg-white">
+            {filteredProducts.length === 0 ? (
+              <p className="text-neutral-400 italic">Tidak ada produk yang cocok.</p>
             ) : (
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              allProducts.map((p: any) => (
+              filteredProducts.map((p: any) => (
                 <div key={p.id} className="flex items-center space-x-2">
                   <Checkbox
                     id={`link-prod-${p.id}`}

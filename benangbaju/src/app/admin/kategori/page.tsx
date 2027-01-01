@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { Database } from '@/shared/types/database'
 import {
   useAdminCategories,
@@ -10,30 +10,13 @@ import {
 } from '@/app/admin/hooks/useAdmin'
 import {
   Button,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  Input,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  Modal,
   AdminPageHeader,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  DataTable,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  Select,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  Textarea,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  Switch,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  DropdownMenu,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  DropdownMenuTrigger,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  DropdownMenuContent,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  DropdownMenuItem,
+  AdminSearchInput,
+  Pagination,
   TableSkeleton,
   HandDrawnIcon,
 } from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -50,7 +33,24 @@ type CategoryRow = Database['public']['Tables']['categories']['Row']
 
 export default function AdminCategoryPage(): React.JSX.Element {
   const { data: categoriesResponse, isLoading, isError, refetch } = useAdminCategories()
-  const categories = categoriesResponse?.data || []
+  const categories = useMemo(() => categoriesResponse?.data || [], [categoriesResponse])
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return categories.filter((cat) => {
+      if (statusFilter === 'active' && !cat.is_active) return false
+      if (statusFilter === 'inactive' && cat.is_active) return false
+      if (q) {
+        return `${cat.name} ${cat.slug} ${cat.description || ''}`.toLowerCase().includes(q)
+      }
+      return true
+    })
+  }, [categories, searchQuery, statusFilter])
+
+  const pagination = useClientPagination(filteredCategories, { initialPageSize: 15 })
 
   const createMutation = useAdminCreateCategory()
   const updateMutation = useAdminUpdateCategory()
@@ -215,6 +215,31 @@ export default function AdminCategoryPage(): React.JSX.Element {
         </Button>
       </AdminPageHeader>
 
+      {/* Search & Status Filter */}
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari nama kategori atau slug..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status ({categories.length})</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </div>
+
       {/* Main Table */}
       <div className="border border-neutral-200 bg-brand-cream rounded-xl overflow-hidden shadow-sm">
         {isLoading ? (
@@ -234,9 +259,9 @@ export default function AdminCategoryPage(): React.JSX.Element {
               Coba Lagi
             </Button>
           </div>
-        ) : categories.length === 0 ? (
+        ) : filteredCategories.length === 0 ? (
           <div className="py-24 text-center text-neutral-400 italic text-xs">
-            Belum ada kategori ditambahkan.
+            Tidak ada kategori yang cocok dengan filter.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -251,7 +276,7 @@ export default function AdminCategoryPage(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-neutral-700 font-medium">
-                {categories.map((cat) => {
+                {pagination.paginatedItems.map((cat) => {
                   const parent = categories.find((c) => c.id === cat.parent_id)
 
                   return (
@@ -332,6 +357,14 @@ export default function AdminCategoryPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
 
       {/* Modal Form editor */}
       <CategoryFormModal

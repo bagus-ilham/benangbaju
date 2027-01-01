@@ -1,10 +1,14 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
+import { AdminSearchInput } from '@/shared/components/AdminSearchInput'
 import { Button } from '@/shared/components/Button'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { Pagination } from '@/shared/components/Pagination'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import {
+  useDeleteChannelMonthlyPnl,
   useImportMetaCsvMonths,
   useSyncCashflowOpexToPnl,
   useUpsertChannelMonthlyPnl,
@@ -19,17 +23,79 @@ import {
   type ParsedTikTokIncome,
 } from '@/modules/erp/parsers'
 import { formatIdr } from '@/modules/erp/utils'
-import type { ConsolidatedMonthlyPnl } from '@/modules/erp/types'
+import type { ConsolidatedMonthlyPnl, MonthlyPnlChannelRecord } from '@/modules/erp/types'
 
 interface PnlUploadOpexTabProps {
   monthlyRows: ConsolidatedMonthlyPnl[]
+  channelRecords: MonthlyPnlChannelRecord[]
 }
 
-export function PnlUploadOpexTab({ monthlyRows }: PnlUploadOpexTabProps): React.JSX.Element {
+export function PnlUploadOpexTab({
+  monthlyRows,
+  channelRecords,
+}: PnlUploadOpexTabProps): React.JSX.Element {
   const upsertPnl = useUpsertChannelMonthlyPnl()
+  const deleteChannelPnl = useDeleteChannelMonthlyPnl()
   const upsertAdsOpex = useUpsertMonthlyAdsOpex()
   const syncCfOpex = useSyncCashflowOpexToPnl()
   const importMeta = useImportMetaCsvMonths()
+
+  const [recSearch, setRecSearch] = useState('')
+  const [editingRec, setEditingRec] = useState<MonthlyPnlChannelRecord | null>(null)
+  const [eQtySold, setEQtySold] = useState('0')
+  const [eQtyRefund, setEQtyRefund] = useState('0')
+  const [eGross, setEGross] = useState('0')
+  const [eFee, setEFee] = useState('0')
+  const [eNet, setENet] = useState('0')
+  const [eHpp, setEHpp] = useState('0')
+
+  const editableRecords = useMemo(() => {
+    const q = recSearch.trim().toLowerCase()
+    return channelRecords
+      .filter((r) => r.channel !== 'historical_combined')
+      .filter((r) => {
+        if (!q) return true
+        return `${r.period_ym} ${r.channel} ${r.file_name || ''} ${r.notes || ''}`
+          .toLowerCase()
+          .includes(q)
+      })
+      .sort((a, b) => b.period_ym.localeCompare(a.period_ym))
+  }, [channelRecords, recSearch])
+
+  const recPagination = useClientPagination(editableRecords, { initialPageSize: 10 })
+
+  const openEditRec = (r: MonthlyPnlChannelRecord) => {
+    setEditingRec(r)
+    setEQtySold(String(r.qty_sold))
+    setEQtyRefund(String(r.qty_refund))
+    setEGross(String(r.gross_revenue))
+    setEFee(String(r.marketplace_fee))
+    setENet(String(r.net_payout))
+    setEHpp(String(r.hpp_total))
+  }
+
+  const handleSaveEditRec = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingRec || editingRec.channel === 'historical_combined') return
+    try {
+      await upsertPnl.mutateAsync({
+        period_ym: editingRec.period_ym,
+        channel: editingRec.channel,
+        qty_sold: Math.max(0, Math.round(Number(eQtySold) || 0)),
+        qty_refund: Math.max(0, Math.round(Number(eQtyRefund) || 0)),
+        gross_revenue: Math.max(0, Math.round(Number(eGross) || 0)),
+        marketplace_fee: Math.max(0, Math.round(Number(eFee) || 0)),
+        net_payout: Math.max(0, Math.round(Number(eNet) || 0)),
+        hpp_total: Math.max(0, Math.round(Number(eHpp) || 0)),
+        source: 'manual',
+        file_name: editingRec.file_name,
+      })
+      toast.success(`Rekap ${editingRec.channel.toUpperCase()} (${editingRec.period_ym}) diperbarui`)
+      setEditingRec(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui rekap channel')
+    }
+  }
 
   const [shopeePreview, setShopeePreview] = useState<ParsedShopeeIncome | null>(null)
   const [tiktokPreview, setTiktokPreview] = useState<ParsedTikTokIncome | null>(null)
@@ -549,6 +615,203 @@ export function PnlUploadOpexTab({ monthlyRows }: PnlUploadOpexTabProps): React.
           </div>
         </form>
       </section>
+
+      {/* REKAP UPLOAD CHANNEL BULANAN (EDIT / HAPUS) */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
+              Riwayat Upload / Rekap Channel Bulanan ({editableRecords.length})
+            </h3>
+            <p className="text-xs text-neutral-500">
+              Edit angka manual atau hapus jika pernah salah upload Excel bulanan Shopee / TikTok.
+            </p>
+          </div>
+          <AdminSearchInput
+            value={recSearch}
+            onChange={(val) => {
+              setRecSearch(val)
+              recPagination.setPage(1)
+            }}
+            placeholder="Cari bulan (2027-01), channel..."
+            className="w-full sm:w-56"
+          />
+        </div>
+
+        {editableRecords.length === 0 ? (
+          <p className="text-xs text-neutral-500 py-6 text-center">Belum ada rekap channel bulanan yang diupload.</p>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-200 text-[10px] uppercase text-neutral-500">
+                    <th className="py-2 pr-3">Periode</th>
+                    <th className="py-2 pr-3">Channel</th>
+                    <th className="py-2 pr-3 text-right">Qty</th>
+                    <th className="py-2 pr-3 text-right">Omzet Gross</th>
+                    <th className="py-2 pr-3 text-right">Potongan MP</th>
+                    <th className="py-2 pr-3 text-right">Dana Cair</th>
+                    <th className="py-2 pr-3 text-right">HPP</th>
+                    <th className="py-2 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {recPagination.paginatedItems.map((r) => (
+                    <tr key={r.id} className="hover:bg-neutral-50">
+                      <td className="py-2.5 pr-3 font-semibold text-brand-plum">{r.period_ym}</td>
+                      <td className="py-2.5 pr-3 uppercase font-semibold">{r.channel}</td>
+                      <td className="py-2.5 pr-3 text-right">{r.qty_sold}</td>
+                      <td className="py-2.5 pr-3 text-right">{formatIdr(r.gross_revenue)}</td>
+                      <td className="py-2.5 pr-3 text-right text-red-600">-{formatIdr(r.marketplace_fee)}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold text-emerald-700">
+                        {formatIdr(r.net_payout)}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right">{formatIdr(r.hpp_total)}</td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditRec(r)}
+                          className="p-1 text-neutral-500 hover:text-brand-plum mr-1 cursor-pointer"
+                          title="Edit Rekap"
+                        >
+                          <HandDrawnIcon name="edit" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Hapus/reset data rekap ${r.channel.toUpperCase()} bulan ${r.period_ym}?`
+                              )
+                            ) {
+                              deleteChannelPnl.mutate(
+                                { periodYm: r.period_ym, channel: r.channel },
+                                {
+                                  onSuccess: () => toast.success('Rekap channel dihapus'),
+                                  onError: (err) =>
+                                    toast.error(err instanceof Error ? err.message : 'Gagal menghapus'),
+                                }
+                              )
+                            }
+                          }}
+                          className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
+                          title="Hapus / Reset Rekap"
+                        >
+                          <HandDrawnIcon name="trash" size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Pagination
+              currentPage={recPagination.page}
+              totalPages={recPagination.totalPages}
+              onPageChange={recPagination.setPage}
+              totalItems={recPagination.totalItems}
+              itemsPerPage={recPagination.pageSize}
+            />
+          </>
+        )}
+      </section>
+
+      {editingRec && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-neutral-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
+                Edit Rekap {editingRec.channel.toUpperCase()} ({editingRec.period_ym})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingRec(null)}
+                className="text-neutral-400 hover:text-brand-plum cursor-pointer"
+              >
+                <HandDrawnIcon name="close" size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditRec} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Qty Selesai</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eQtySold}
+                    onChange={(e) => setEQtySold(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Qty Refund</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eQtyRefund}
+                    onChange={(e) => setEQtyRefund(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Omzet Gross (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eGross}
+                    onChange={(e) => setEGross(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Potongan MP (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eFee}
+                    onChange={(e) => setEFee(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Dana Cair (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eNet}
+                    onChange={(e) => setENet(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Total HPP (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={eHpp}
+                    onChange={(e) => setEHpp(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingRec(null)}>
+                  Batal
+                </Button>
+                <Button type="submit" variant="cta" size="sm" isLoading={upsertPnl.isPending}>
+                  Simpan Rekap
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

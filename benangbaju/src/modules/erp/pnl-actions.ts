@@ -36,7 +36,7 @@ export async function getPnlDashboardAction(): Promise<PnlDashboardData> {
       .select('*')
       .order('log_date', { ascending: false })
       .order('created_at', { ascending: false })
-      .limit(200),
+      .limit(1000),
     db
       .from('orders')
       .select(
@@ -784,4 +784,139 @@ export async function deleteReturnLossLogAction(id: string): Promise<void> {
       }
     }
   }
+}
+
+const updateReturnLogSchema = createReturnLogSchema.extend({
+  id: z.string().uuid(),
+  claim_status: z.enum(['open', 'claimed', 'reimbursed', 'written_off']).optional(),
+  reimbursed_amount: z.number().nonnegative().optional(),
+})
+
+export async function updateReturnLossLogAction(
+  input: z.infer<typeof updateReturnLogSchema>
+): Promise<{ id: string }> {
+  const { user } = await requireAdmin()
+  const parsed = updateReturnLogSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: existing, error: fErr } = await db
+    .from('return_loss_logs')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (fErr || !existing) wrapErpDbError(fErr, 'Log retur tidak ditemukan')
+
+  const oldBucket = (existing.restock_bucket || 'none') as 'none' | 'grade_a' | 'reject'
+  const newBucket: 'none' | 'grade_a' | 'reject' =
+    parsed.loss_type === 'good_restock'
+      ? 'grade_a'
+      : parsed.loss_type === 'damaged_return'
+        ? 'reject'
+        : 'none'
+
+  const oldVariantId = existing.variant_id || null
+  const newVariantId = parsed.variant_id || null
+  const oldQty = Math.max(1, Number(existing.qty || 1))
+  const newQty = parsed.qty
+
+  const stockChanged =
+    oldVariantId !== newVariantId || oldBucket !== newBucket || oldQty !== newQty
+
+  if (stockChanged) {
+    let touchesGradeA = false
+    if (oldVariantId && (oldBucket === 'grade_a' || oldBucket === 'reject')) {
+      const col = oldBucket === 'grade_a' ? 'stock' : 'stock_reject'
+      const { data: vRow } = await db
+        .from('product_variants')
+        .select('stock, stock_reject')
+        .eq('id', oldVariantId)
+        .maybeSingle()
+      if (vRow) {
+        const before = Number((vRow as Record<string, unknown>)[col] || 0)
+        const after = Math.max(0, before - oldQty)
+        await db
+          .from('product_variants')
+          .update({ [col]: after })
+          .eq('id', oldVariantId)
+        if (oldBucket === 'grade_a') touchesGradeA = true
+      }
+    }
+
+    if (newVariantId && (newBucket === 'grade_a' || newBucket === 'reject')) {
+      const col = newBucket === 'grade_a' ? 'stock' : 'stock_reject'
+      const { data: vRow } = await db
+        .from('product_variants')
+        .select('stock, stock_reject')
+        .eq('id', newVariantId)
+        .maybeSingle()
+      if (vRow) {
+        const before = Number((vRow as Record<string, unknown>)[col] || 0)
+        const after = before + newQty
+        await db
+          .from('product_variants')
+          .update({ [col]: after })
+          .eq('id', newVariantId)
+        await db.from('stock_mutations').insert({
+          variant_id: newVariantId,
+          type: 'adjustment',
+          qty: newQty,
+          qty_before: before,
+          qty_after: after,
+          note: `Edit Log Retur ${parsed.channel.toUpperCase()} (+${newQty} pcs -> ${newBucket === 'grade_a' ? 'Grade A' : 'Reject B'})`,
+          created_by: user.id,
+        })
+        if (newBucket === 'grade_a') {
+          touchesGradeA = true
+          await notifyRestockIfRecovered(newVariantId, before, after)
+        }
+      }
+    }
+
+    if (touchesGradeA) {
+      revalidateStorefrontStockCache()
+    }
+  }
+
+  const effectiveHppLoss = parsed.loss_type === 'good_restock' ? 0 : Math.round(parsed.hpp_loss)
+  const { error: uErr } = await db
+    .from('return_loss_logs')
+    .update({
+      log_date: parsed.log_date,
+      period_ym: parsed.log_date.slice(0, 7),
+      channel: parsed.channel,
+      loss_type: parsed.loss_type,
+      variant_id: newVariantId,
+      restock_bucket: newBucket,
+      order_number: parsed.order_number?.trim() || null,
+      tracking_number: parsed.tracking_number?.trim() || null,
+      sku: parsed.sku?.trim() || null,
+      product_name: parsed.product_name.trim(),
+      qty: newQty,
+      hpp_loss: effectiveHppLoss,
+      claim_status: parsed.claim_status ?? existing.claim_status,
+      reimbursed_amount: Math.round(
+        parsed.reimbursed_amount ?? Number(existing.reimbursed_amount || 0)
+      ),
+      evidence_url: parsed.evidence_url?.trim() || null,
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memperbarui log retur')
+
+  return { id: parsed.id }
+}
+
+export async function deleteChannelMonthlyPnlAction(
+  periodYm: string,
+  channel: string
+): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { error } = await db
+    .from('monthly_pnl_records')
+    .delete()
+    .eq('period_ym', periodYm)
+    .eq('channel', channel)
+  if (error) wrapErpDbError(error, 'Gagal menghapus rekap P&L channel bulanan')
 }

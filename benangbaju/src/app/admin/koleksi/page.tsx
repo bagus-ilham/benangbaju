@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminCollections,
   useAdminCreateCollection,
@@ -8,7 +8,14 @@ import {
   useAdminDeleteCollection,
 } from '@/app/admin/hooks/useAdmin'
 import type { AdminCollectionItem } from '@/modules/collections/types'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { useQuery } from '@tanstack/react-query'
@@ -22,7 +29,24 @@ const supabase = createBrowserClient()
 
 export default function AdminCollectionPage(): React.JSX.Element {
   const { data: collectionsRes, isLoading, isError, refetch } = useAdminCollections()
-  const collections = collectionsRes?.data || []
+  const collections = useMemo(() => collectionsRes?.data || [], [collectionsRes])
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
+
+  const filteredCollections = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return collections.filter((col) => {
+      if (statusFilter === 'active' && !col.is_active) return false
+      if (statusFilter === 'inactive' && col.is_active) return false
+      if (q) {
+        return `${col.name} ${col.slug} ${col.description || ''}`.toLowerCase().includes(q)
+      }
+      return true
+    })
+  }, [collections, searchQuery, statusFilter])
+
+  const pagination = useClientPagination(filteredCollections, { initialPageSize: 15 })
 
   const createMutation = useAdminCreateCollection()
   const updateMutation = useAdminUpdateCollection()
@@ -237,9 +261,33 @@ export default function AdminCollectionPage(): React.JSX.Element {
         </Button>
       </AdminPageHeader>
 
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari nama koleksi atau slug..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status ({collections.length})</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </div>
+
       <div className="border border-neutral-200 bg-brand-cream rounded-2xl overflow-hidden">
         <CollectionListTable
-          collections={collections}
+          collections={pagination.paginatedItems}
           isLoading={isLoading}
           isError={isError}
           onRefetch={refetch}
@@ -250,6 +298,14 @@ export default function AdminCollectionPage(): React.JSX.Element {
           onDelete={handleDelete}
         />
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
 
       <CollectionFormModal
         isOpen={isOpen}

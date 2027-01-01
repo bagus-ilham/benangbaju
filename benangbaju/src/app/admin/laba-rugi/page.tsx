@@ -151,7 +151,9 @@ export default function LabaRugiPage(): React.JSX.Element {
         />
       )}
 
-      {activeTab === 'upload' && <PnlUploadOpexTab monthlyRows={monthlyRows} />}
+      {activeTab === 'upload' && (
+        <PnlUploadOpexTab monthlyRows={monthlyRows} channelRecords={data.channelRecords} />
+      )}
 
       {activeTab === 'kpi' && <DmKpiTab dmTargets={dmTargets} monthlyRows={monthlyRows} />}
 

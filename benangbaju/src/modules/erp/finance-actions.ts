@@ -25,7 +25,7 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
         .select('*')
         .order('entry_date', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(200),
+        .limit(2000),
       // Full lightweight query WITHOUT 200-row limit so Modal Ayah Rp100 Jt & totals never truncate!
       db
         .from('cashflow_entries')
@@ -277,4 +277,97 @@ export async function updateWalletInitialBalanceAction(
     .eq('id', walletId)
   if (error) wrapErpDbError(error, 'Gagal memperbarui saldo awal dompet')
   await recalculateWalletBalances(db)
+}
+
+const updateCashflowSchema = createCashflowSchema.extend({
+  id: z.string().uuid(),
+})
+
+export async function updateCashflowEntryAction(
+  input: z.infer<typeof updateCashflowSchema>
+): Promise<{ id: string }> {
+  await requireAdmin()
+  const parsed = updateCashflowSchema.parse(input)
+  if (parsed.entry_type === 'transfer') {
+    if (!parsed.target_wallet_id || parsed.target_wallet_id === parsed.wallet_id) {
+      throw new Error('Dompet tujuan transfer harus dipilih dan berbeda dari dompet asal')
+    }
+  }
+  const db = getErpDb()
+
+  const { data: existing, error: fErr } = await db
+    .from('cashflow_entries')
+    .select('loan_id, category')
+    .eq('id', parsed.id)
+    .single()
+  if (fErr || !existing) wrapErpDbError(fErr, 'Transaksi kas tidak ditemukan')
+
+  const { error: uErr } = await db
+    .from('cashflow_entries')
+    .update({
+      entry_date: parsed.entry_date,
+      entry_type: parsed.entry_type,
+      wallet_id: parsed.wallet_id,
+      target_wallet_id: parsed.entry_type === 'transfer' ? parsed.target_wallet_id : null,
+      category: parsed.category,
+      amount: Math.round(parsed.amount),
+      loan_id: parsed.loan_id || null,
+      loan_bucket: parsed.loan_bucket || null,
+      description: parsed.description.trim(),
+      notes: parsed.notes?.trim() || null,
+    })
+    .eq('id', parsed.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memperbarui transaksi kas')
+
+  const affectedLoans = new Set<string>()
+  if (existing.loan_id && existing.category === 'Pelunasan Pinjaman Ayah') {
+    affectedLoans.add(existing.loan_id)
+  }
+  if (parsed.loan_id && parsed.category === 'Pelunasan Pinjaman Ayah') {
+    affectedLoans.add(parsed.loan_id)
+  }
+  for (const lid of affectedLoans) {
+    await syncInvestorLoanRepaid(lid)
+  }
+
+  await recalculateWalletBalances(db)
+  return { id: parsed.id }
+}
+
+const updateInvestorLoanSchema = z.object({
+  id: z.string().uuid(),
+  principal_amount: z.number().nonnegative(),
+  notes: z.string().nullable().optional(),
+  allocations: z.array(
+    z.object({
+      key: z.string().min(1),
+      label: z.string().min(1),
+      budget: z.number().nonnegative(),
+    })
+  ),
+})
+
+export async function updateInvestorLoanAllocationsAction(
+  input: z.infer<typeof updateInvestorLoanSchema>
+): Promise<{ id: string }> {
+  await requireAdmin()
+  const parsed = updateInvestorLoanSchema.parse(input)
+  const db = getErpDb()
+
+  const { error } = await db
+    .from('investor_loans')
+    .update({
+      principal_amount: Math.round(parsed.principal_amount),
+      allocations: parsed.allocations.map((a) => ({
+        key: a.key.trim(),
+        label: a.label.trim(),
+        budget: Math.round(a.budget),
+      })),
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (error) wrapErpDbError(error, 'Gagal memperbarui plafon & alokasi modal')
+
+  return { id: parsed.id }
 }

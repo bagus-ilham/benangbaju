@@ -7,8 +7,10 @@ import {
   importMetaCsvMonthsAction,
   updateDmMonthlyActualsAction,
   createReturnLossLogAction,
+  updateReturnLossLogAction,
   updateReturnLossStatusAction,
   deleteReturnLossLogAction,
+  deleteChannelMonthlyPnlAction,
 } from './pnl-actions'
 
 export function usePnlDashboard() {
@@ -99,6 +101,29 @@ export function useDeleteReturnLossLog() {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
       qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useUpdateReturnLossLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateReturnLossLogAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useDeleteChannelMonthlyPnl() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ periodYm, channel }: { periodYm: string; channel: string }) =>
+      deleteChannelMonthlyPnlAction(periodYm, channel),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'pnl'] })
     },
   })
 }

@@ -1,8 +1,15 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useAdminCustomers, useAdminToggleCustomerStatus } from '@/app/admin/hooks/useAdmin'
-import { Button, AdminPageHeader, HandDrawnIcon, AdminSearchInput } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  HandDrawnIcon,
+  AdminSearchInput,
+  Pagination,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import { SmartLink as Link } from '@/shared/components'
 import toast from 'react-hot-toast'
 import { formatDate } from '@/lib/utils/format'
@@ -10,10 +17,12 @@ import { motion } from 'framer-motion'
 
 export default function AdminCustomersPage(): React.JSX.Element {
   const { data: customersRes, isLoading, isError, refetch } = useAdminCustomers()
-  const customers = customersRes?.data || []
+  const customers = useMemo(() => customersRes?.data || [], [customersRes])
   const toggleStatusMutation = useAdminToggleCustomerStatus()
 
   const [searchQuery, setSearchQuery] = useState('')
+  const [countryFilter, setCountryFilter] = useState<'all' | 'ID' | 'MY'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'blocked'>('all')
 
   const handleToggleStatus = async (
     customerId: string,
@@ -37,13 +46,25 @@ export default function AdminCustomersPage(): React.JSX.Element {
     }
   }
 
-  const filteredCustomers = (customers || []).filter((customer) => {
-    const safeName = customer.name || 'User'
-    const nameMatch = safeName.toLowerCase().includes(searchQuery.toLowerCase())
-    const emailMatch = customer.email?.toLowerCase().includes(searchQuery.toLowerCase()) || false
-    const phoneMatch = customer.phone?.includes(searchQuery) || false
-    return nameMatch || emailMatch || phoneMatch
-  })
+  const filteredCustomers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return customers.filter((customer) => {
+      const cCode = customer.country_code === 'MY' ? 'MY' : 'ID'
+      if (countryFilter !== 'all' && cCode !== countryFilter) return false
+      if (statusFilter === 'active' && !customer.is_active) return false
+      if (statusFilter === 'blocked' && customer.is_active) return false
+      if (q) {
+        const safeName = customer.name || 'User'
+        const nameMatch = safeName.toLowerCase().includes(q)
+        const emailMatch = customer.email?.toLowerCase().includes(q) || false
+        const phoneMatch = customer.phone?.includes(searchQuery.trim()) || false
+        return nameMatch || emailMatch || phoneMatch
+      }
+      return true
+    })
+  }, [customers, searchQuery, countryFilter, statusFilter])
+
+  const pagination = useClientPagination(filteredCustomers, { initialPageSize: 15 })
 
   if (isLoading) {
     return (
@@ -84,14 +105,41 @@ export default function AdminCustomersPage(): React.JSX.Element {
         </Button>
       </AdminPageHeader>
 
-      {/* Search Bar */}
-      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex items-center">
+      {/* Search Bar & Filters */}
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
         <AdminSearchInput
           placeholder="Cari pelanggan berdasarkan nama, email, atau telepon..."
           value={searchQuery}
-          onChange={(val) => setSearchQuery(val)}
-          containerClassName="max-w-md"
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          containerClassName="flex-1 min-w-[200px] max-w-md"
         />
+        <select
+          value={countryFilter}
+          onChange={(e) => {
+            setCountryFilter(e.target.value as 'all' | 'ID' | 'MY')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Negara</option>
+          <option value="ID">🇮🇩 Indonesia</option>
+          <option value="MY">🇲🇾 Malaysia</option>
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'blocked')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status</option>
+          <option value="active">Aktif</option>
+          <option value="blocked">Diblokir</option>
+        </select>
       </div>
 
       {/* Customers List Table */}
@@ -115,7 +163,7 @@ export default function AdminCustomersPage(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-neutral-700 font-medium">
-                {filteredCustomers.map((customer, idx) => (
+                {pagination.paginatedItems.map((customer, idx) => (
                   <motion.tr
                     key={customer.id}
                     initial={{ opacity: 0, y: 8 }}
@@ -233,6 +281,14 @@ export default function AdminCustomersPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
     </div>
   )
 }

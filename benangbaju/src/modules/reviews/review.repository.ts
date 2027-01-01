@@ -346,6 +346,48 @@ export class ReviewRepository {
 
     return ok(isPinned)
   }
+
+  async adminDeleteReviewReply(replyId: string): Promise<ApiResponse<boolean>> {
+    const supabase = await createServerClient()
+    const { error } = await supabase.from('review_replies').delete().eq('id', replyId)
+
+    if (error) {
+      safeLogError('Error deleting review reply:', error)
+      return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal menghapus balasan review')
+    }
+
+    await adminLogRepository.insertAdminActivityLog(
+      supabase,
+      'delete',
+      'review_reply',
+      replyId,
+      `Deleted review reply ${replyId}`
+    )
+
+    return ok(true)
+  }
+
+  async adminDeleteReview(reviewId: string): Promise<ApiResponse<boolean>> {
+    const supabase = await createServerClient()
+    await supabase.from('review_replies').delete().eq('review_id', reviewId)
+    await supabase.from('review_media').delete().eq('review_id', reviewId)
+    const { error } = await supabase.from('product_reviews').delete().eq('id', reviewId)
+
+    if (error) {
+      safeLogError('Error deleting review:', error)
+      return fail(ApiErrorCode.INTERNAL_ERROR, 'Gagal menghapus ulasan')
+    }
+
+    await adminLogRepository.insertAdminActivityLog(
+      supabase,
+      'delete',
+      'review',
+      reviewId,
+      `Deleted review ${reviewId}`
+    )
+
+    return ok(true)
+  }
 }
 
 export const reviewRepository = new ReviewRepository()

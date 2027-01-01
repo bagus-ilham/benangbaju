@@ -1,15 +1,23 @@
 export {
   getFinanceOverviewAction,
   createCashflowEntryAction,
+  updateCashflowEntryAction,
   deleteCashflowEntryAction,
   updateWalletInitialBalanceAction,
+  updateInvestorLoanAllocationsAction,
 } from './finance-actions'
 
 export {
   getProductionOverviewAction,
   createFabricRollAction,
+  updateFabricRollAction,
+  deleteFabricRollAction,
   createTailorVendorAction,
+  updateTailorVendorAction,
+  deleteTailorVendorAction,
   createProductionBatchAction,
+  updateProductionBatchAction,
+  deleteProductionBatchAction,
   receiveProductionBatchAction,
 } from './production-actions'
 
@@ -17,11 +25,18 @@ export {
   getStockOpnameDataAction,
   finalizeStockOpnameAction,
   transferStockBucketAction,
+  getStockOpnameItemsAction,
+  updateStockOpnameAction,
+  deleteStockOpnameAction,
 } from './stock-opname-actions'
 
 export {
   getOfflineOverviewAction,
   createOfflineEventAction,
+  updateOfflineEventAction,
+  deleteOfflineEventAction,
   returnEventDepositAction,
   createOfflineSaleAction,
+  updateOfflineSaleAction,
+  deleteOfflineSaleAction,
 } from './offline-actions'

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminShippingZones,
   useAdminCreateShippingZone,
@@ -12,7 +12,14 @@ import {
   useAdminDeleteShippingRate,
 } from '@/app/admin/hooks/useAdmin'
 import type { ShippingZone, ShippingRate } from '@/modules/shipping/types'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import { useSiteSettings } from '@/shared/hooks/useSiteSettings'
 import toast from 'react-hot-toast'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -34,14 +41,49 @@ export default function AdminShippingPage(): React.JSX.Element {
     isError: zonesError,
     refetch: refetchZones,
   } = useAdminShippingZones()
-  const zones = zonesRes?.data || []
+  const zones = useMemo(() => zonesRes?.data || [], [zonesRes])
   const {
     data: ratesRes,
     isLoading: ratesLoading,
     isError: ratesError,
     refetch: refetchRates,
   } = useAdminShippingRates()
-  const rates = ratesRes?.data || []
+  const rates = useMemo(() => ratesRes?.data || [], [ratesRes])
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [countryFilter, setCountryFilter] = useState<'ALL' | 'ID' | 'MY'>('ALL')
+
+  const filteredZones = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return zones.filter((z) => {
+      const isMy = z.shipping_zone_coverage?.some((c) => c.country_code === 'MY')
+      if (countryFilter === 'MY' && !isMy) return false
+      if (countryFilter === 'ID' && isMy) return false
+      if (q) {
+        const provs = z.shipping_zone_coverage?.map((c) => c.province_name).join(' ') || ''
+        if (!`${z.name} ${z.description || ''} ${provs}`.toLowerCase().includes(q)) return false
+      }
+      return true
+    })
+  }, [zones, searchQuery, countryFilter])
+
+  const filteredRates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return rates.filter((r) => {
+      const isMy = r.shipping_zones?.country_code === 'MY'
+      if (countryFilter === 'MY' && !isMy) return false
+      if (countryFilter === 'ID' && isMy) return false
+      if (q) {
+        if (!`${r.courier_name} ${r.shipping_zones?.name || ''}`.toLowerCase().includes(q)) {
+          return false
+        }
+      }
+      return true
+    })
+  }, [rates, searchQuery, countryFilter])
+
+  const zonesPagination = useClientPagination(filteredZones, { initialPageSize: 15 })
+  const ratesPagination = useClientPagination(filteredRates, { initialPageSize: 15 })
 
   // Mutations
   const createZoneMutation = useAdminCreateShippingZone()
@@ -364,6 +406,36 @@ export default function AdminShippingPage(): React.JSX.Element {
         </Button>
       </div>
 
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            zonesPagination.setPage(1)
+            ratesPagination.setPage(1)
+          }}
+          placeholder={
+            activeTab === 'zones'
+              ? 'Cari nama zona atau provinsi...'
+              : 'Cari nama kurir atau zona...'
+          }
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={countryFilter}
+          onChange={(e) => {
+            setCountryFilter(e.target.value as 'ALL' | 'ID' | 'MY')
+            zonesPagination.setPage(1)
+            ratesPagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="ALL">Semua Negara</option>
+          <option value="ID">🇮🇩 Indonesia</option>
+          <option value="MY">🇲🇾 Malaysia</option>
+        </select>
+      </div>
+
       <AnimatePresence mode="wait">
         {activeTab === 'zones' ? (
           <motion.div
@@ -371,14 +443,22 @@ export default function AdminShippingPage(): React.JSX.Element {
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
+            className="space-y-4"
           >
             <ShippingZonesTable
-              zones={zones}
+              zones={zonesPagination.paginatedItems}
               isLoading={zonesLoading}
               isError={zonesError}
               onRefetch={refetchZones}
               onEdit={handleOpenZoneModal}
               onDelete={handleDeleteZone}
+            />
+            <Pagination
+              currentPage={zonesPagination.page}
+              totalPages={zonesPagination.totalPages}
+              onPageChange={zonesPagination.setPage}
+              totalItems={zonesPagination.totalItems}
+              itemsPerPage={zonesPagination.pageSize}
             />
           </motion.div>
         ) : (
@@ -387,14 +467,22 @@ export default function AdminShippingPage(): React.JSX.Element {
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
+            className="space-y-4"
           >
             <ShippingRatesTable
-              rates={rates}
+              rates={ratesPagination.paginatedItems}
               isLoading={ratesLoading}
               isError={ratesError}
               onRefetch={refetchRates}
               onEdit={handleOpenRateModal}
               onDelete={handleDeleteRate}
+            />
+            <Pagination
+              currentPage={ratesPagination.page}
+              totalPages={ratesPagination.totalPages}
+              onPageChange={ratesPagination.setPage}
+              totalItems={ratesPagination.totalItems}
+              itemsPerPage={ratesPagination.pageSize}
             />
           </motion.div>
         )}

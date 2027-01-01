@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminRedirects,
   useAdminCreateRedirect,
@@ -13,7 +13,14 @@ import {
 } from '@/app/admin/hooks/useAdmin'
 import type { RedirectRule, LandingPage } from '@/modules/cms/types'
 import type { Json } from '@/shared/types/database'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import { motion, AnimatePresence } from 'framer-motion'
 import toast from 'react-hot-toast'
 import {
@@ -34,13 +41,32 @@ export default function AdminCmsPage(): React.JSX.Element {
     isLoading: redirectsLoading,
     refetch: refetchRedirects,
   } = useAdminRedirects()
-  const redirects = redirectsRes?.data || []
+  const redirects = useMemo(() => redirectsRes?.data || [], [redirectsRes])
   const {
     data: landingPagesRes,
     isLoading: pagesLoading,
     refetch: refetchPages,
   } = useAdminLandingPages()
-  const landingPages = landingPagesRes?.data || []
+  const landingPages = useMemo(() => landingPagesRes?.data || [], [landingPagesRes])
+
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const filteredRedirects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return redirects
+    return redirects.filter((r) => `${r.from_path} ${r.to_path}`.toLowerCase().includes(q))
+  }, [redirects, searchQuery])
+
+  const filteredPages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return landingPages
+    return landingPages.filter((p) =>
+      `${p.title} ${p.slug} ${p.meta_title || ''}`.toLowerCase().includes(q)
+    )
+  }, [landingPages, searchQuery])
+
+  const redirectsPagination = useClientPagination(filteredRedirects, { initialPageSize: 15 })
+  const pagesPagination = useClientPagination(filteredPages, { initialPageSize: 15 })
 
   // Mutations
   const createRedirectMutation = useAdminCreateRedirect()
@@ -293,7 +319,16 @@ export default function AdminCmsPage(): React.JSX.Element {
             transition={{ duration: 0.2 }}
             className="space-y-6"
           >
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <AdminSearchInput
+                value={searchQuery}
+                onChange={(val) => {
+                  setSearchQuery(val)
+                  redirectsPagination.setPage(1)
+                }}
+                placeholder="Cari path asal atau tujuan..."
+                containerClassName="flex-1 min-w-[200px] max-w-md"
+              />
               <Button
                 onClick={() => handleOpenRedirectModal()}
                 className="text-xs font-bold uppercase tracking-wider py-2.5 px-4"
@@ -302,10 +337,17 @@ export default function AdminCmsPage(): React.JSX.Element {
               </Button>
             </div>
             <AdminRedirectsTable
-              redirects={redirects}
+              redirects={redirectsPagination.paginatedItems}
               isLoading={redirectsLoading}
               onEdit={handleOpenRedirectModal}
               onDelete={handleDeleteRedirect}
+            />
+            <Pagination
+              currentPage={redirectsPagination.page}
+              totalPages={redirectsPagination.totalPages}
+              onPageChange={redirectsPagination.setPage}
+              totalItems={redirectsPagination.totalItems}
+              itemsPerPage={redirectsPagination.pageSize}
             />
           </motion.div>
         ) : (
@@ -317,7 +359,16 @@ export default function AdminCmsPage(): React.JSX.Element {
             transition={{ duration: 0.2 }}
             className="space-y-6"
           >
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <AdminSearchInput
+                value={searchQuery}
+                onChange={(val) => {
+                  setSearchQuery(val)
+                  pagesPagination.setPage(1)
+                }}
+                placeholder="Cari judul atau slug halaman..."
+                containerClassName="flex-1 min-w-[200px] max-w-md"
+              />
               <Button
                 onClick={() => handleOpenPageModal()}
                 className="text-xs font-bold uppercase tracking-wider py-2.5 px-4"
@@ -326,10 +377,17 @@ export default function AdminCmsPage(): React.JSX.Element {
               </Button>
             </div>
             <AdminLandingPagesTable
-              landingPages={landingPages}
+              landingPages={pagesPagination.paginatedItems}
               isLoading={pagesLoading}
               onEdit={handleOpenPageModal}
               onDelete={handleDeletePage}
+            />
+            <Pagination
+              currentPage={pagesPagination.page}
+              totalPages={pagesPagination.totalPages}
+              onPageChange={pagesPagination.setPage}
+              totalItems={pagesPagination.totalItems}
+              itemsPerPage={pagesPagination.pageSize}
             />
           </motion.div>
         )}

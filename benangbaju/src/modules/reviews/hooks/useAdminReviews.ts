@@ -10,6 +10,8 @@ import {
   getAdminReviewsAction,
   updateAdminReviewStatusAction,
   adminReplyToReviewAction,
+  adminDeleteReviewReplyAction,
+  adminDeleteReviewAction,
 } from '@/modules/reviews/actions'
 import { AdminReviewListItem } from '@/modules/reviews/types'
 import { ApiListResponse } from '@/lib/api-response'
@@ -61,6 +63,34 @@ export function useAdminReplyToReview(): UseMutationResult<
     mutationFn: async ({ reviewId, body }: AdminReplyToReviewInput) => {
       const res = await adminReplyToReviewAction(reviewId, body)
       if (!res.success) throw new Error(res.error?.message || 'Gagal membalas review')
+      return res
+    },
+    onSuccess: () => {
+      invalidateAdminQueries(queryClient, ['reviews'], ['products'])
+    },
+  })
+}
+
+export function useAdminDeleteReviewReply() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (replyId: string) => {
+      const res = await adminDeleteReviewReplyAction(replyId)
+      if (!res.success) throw new Error(res.error?.message || 'Gagal menghapus balasan review')
+      return res
+    },
+    onSuccess: () => {
+      invalidateAdminQueries(queryClient, ['reviews'], ['products'])
+    },
+  })
+}
+
+export function useAdminDeleteReview() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (reviewId: string) => {
+      const res = await adminDeleteReviewAction(reviewId)
+      if (!res.success) throw new Error(res.error?.message || 'Gagal menghapus ulasan')
       return res
     },
     onSuccess: () => {

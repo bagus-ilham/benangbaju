@@ -1,13 +1,20 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminVouchers,
   useAdminCreateVoucher,
   useAdminUpdateVoucher,
   useAdminDeleteVoucher,
 } from '@/app/admin/hooks/useAdmin'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { formatLocalISO, formatDate, formatIDR, getErrorMessage } from '@/lib/utils/format'
@@ -19,7 +26,7 @@ const supabase = createBrowserClient()
 
 export default function AdminVouchersPage(): React.JSX.Element {
   const { data: vouchersRes, isLoading, isError, refetch } = useAdminVouchers()
-  const vouchers = vouchersRes?.data || []
+  const vouchers = useMemo(() => vouchersRes?.data || [], [vouchersRes])
 
   const createMutation = useAdminCreateVoucher()
   const updateMutation = useAdminUpdateVoucher()
@@ -27,6 +34,8 @@ export default function AdminVouchersPage(): React.JSX.Element {
 
   // Filter state
   const [countryFilter, setCountryFilter] = useState<'ALL' | 'GLOBAL' | 'ID' | 'MY'>('ALL')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
 
   // Modal control states
   const [isOpen, setIsOpen] = useState(false)
@@ -204,16 +213,24 @@ export default function AdminVouchersPage(): React.JSX.Element {
     }
   }
 
-  const filteredVouchers = vouchers.filter((v: Voucher) => {
-    const isMY = v.applicable_countries?.includes('MY') && !v.applicable_countries?.includes('ID')
-    const isID = v.applicable_countries?.includes('ID') && !v.applicable_countries?.includes('MY')
-    const isGlobal = !isMY && !isID
+  const filteredVouchers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return vouchers.filter((v: Voucher) => {
+      const isMY = v.applicable_countries?.includes('MY') && !v.applicable_countries?.includes('ID')
+      const isID = v.applicable_countries?.includes('ID') && !v.applicable_countries?.includes('MY')
+      const isGlobal = !isMY && !isID
 
-    if (countryFilter === 'GLOBAL') return isGlobal
-    if (countryFilter === 'ID') return isID
-    if (countryFilter === 'MY') return isMY
-    return true
-  })
+      if (countryFilter === 'GLOBAL' && !isGlobal) return false
+      if (countryFilter === 'ID' && !isID) return false
+      if (countryFilter === 'MY' && !isMY) return false
+      if (statusFilter === 'active' && !v.is_active) return false
+      if (statusFilter === 'inactive' && v.is_active) return false
+      if (q && !`${v.code} ${v.name}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [vouchers, countryFilter, statusFilter, searchQuery])
+
+  const pagination = useClientPagination(filteredVouchers, { initialPageSize: 15 })
 
   return (
     <div className="space-y-8">
@@ -271,6 +288,31 @@ export default function AdminVouchersPage(): React.JSX.Element {
         ))}
       </div>
 
+      {/* Search & Status Filter */}
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari kode atau nama voucher..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </div>
+
       <div className="border border-neutral-200 bg-brand-cream rounded-2xl overflow-hidden">
         {isLoading ? (
           <div className="p-8 space-y-4 animate-pulse">
@@ -309,7 +351,7 @@ export default function AdminVouchersPage(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-neutral-700 font-medium">
-                {filteredVouchers.map((v: Voucher) => (
+                {pagination.paginatedItems.map((v: Voucher) => (
                   <tr key={v.id} className="hover:bg-neutral-50/20 transition duration-150">
                     <td className="py-4 px-5">
                       <span className="font-bold text-neutral-900 text-sm block font-mono select-all tracking-wider">
@@ -428,6 +470,14 @@ export default function AdminVouchersPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
 
       {/* Modal Form editor */}
       <VoucherFormModal

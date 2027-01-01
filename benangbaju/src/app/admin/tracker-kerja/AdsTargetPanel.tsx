@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Button } from '@/shared/components/Button'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { Pagination } from '@/shared/components/Pagination'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import {
   useUpsertDailyAdsLog,
   useDeleteDailyAdsLog,
@@ -54,6 +56,27 @@ export function AdsTargetPanel({
   const [totalChannelRev, setTotalChannelRev] = useState('')
   const [ctrPct, setCtrPct] = useState('')
   const [notes, setNotes] = useState('')
+  const [filterLogChannel, setFilterLogChannel] = useState<'all' | AdsChannelKey>('all')
+  const [isEditingLog, setIsEditingLog] = useState(false)
+
+  const filteredAdsLogs = useMemo(() => {
+    if (filterLogChannel === 'all') return monthAdsLogs
+    return monthAdsLogs.filter((l) => l.channel === filterLogChannel)
+  }, [monthAdsLogs, filterLogChannel])
+
+  const logsPagination = useClientPagination(filteredAdsLogs, { initialPageSize: 15 })
+
+  const handleLoadLogForEdit = (l: DailyAdsLog) => {
+    setLogDate(l.log_date)
+    setChannel(l.channel)
+    setSpend(String(l.spend_amount))
+    setAdRevenue(String(l.ad_revenue))
+    setTotalChannelRev(l.total_channel_revenue ? String(l.total_channel_revenue) : '')
+    setCtrPct(l.ctr_pct != null ? String(l.ctr_pct) : '')
+    setNotes(l.notes || '')
+    setIsEditingLog(true)
+    toast('Data log dimuat ke form kiri — silakan ubah & simpan', { icon: '✏️' })
+  }
 
   const plan = useMemo(
     () => (monthlyTarget ? buildAdsTargetPlan(monthlyTarget) : null),
@@ -126,6 +149,7 @@ export function AdsTargetPanel({
       setTotalChannelRev('')
       setCtrPct('')
       setNotes('')
+      setIsEditingLog(false)
       if (!logDate.startsWith(monthYm)) {
         onChangeMonthYm(logDate.slice(0, 7))
       }
@@ -527,73 +551,129 @@ export function AdsTargetPanel({
             />
 
             <Button type="submit" variant="cta" className="w-full" isLoading={upsertLog.isPending}>
-              Simpan Log Iklan Harian
+              {isEditingLog ? 'Perbarui Log Iklan Harian' : 'Simpan Log Iklan Harian'}
             </Button>
+            {isEditingLog && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  setIsEditingLog(false)
+                  setSpend('')
+                  setAdRevenue('')
+                  setTotalChannelRev('')
+                  setCtrPct('')
+                  setNotes('')
+                }}
+              >
+                Batal Edit
+              </Button>
+            )}
           </form>
         </section>
 
         <section className="lg:col-span-7 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
-              Riwayat Log Iklan {formatPeriodLabel('monthly', monthYm)} ({monthAdsLogs.length})
-            </h3>
-            <span className="text-xs font-semibold text-brand-blue-text">
-              Total Bulan Ini: {formatIdr(totalMonthSpend)} → {formatIdr(totalMonthAdRev)} (ROAS {totalMonthRoas}x)
-            </span>
+            <div>
+              <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
+                Riwayat Log Iklan {formatPeriodLabel('monthly', monthYm)} ({filteredAdsLogs.length})
+              </h3>
+              <span className="text-xs font-semibold text-brand-blue-text">
+                Total Bulan Ini: {formatIdr(totalMonthSpend)} → {formatIdr(totalMonthAdRev)} (ROAS {totalMonthRoas}x)
+              </span>
+            </div>
+            <select
+              value={filterLogChannel}
+              onChange={(e) => {
+                setFilterLogChannel(e.target.value as 'all' | AdsChannelKey)
+                logsPagination.setPage(1)
+              }}
+              className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="all">Semua Channel</option>
+              {ACTIVE_ADS_CHANNEL_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {ADS_CHANNEL_RULES[k].shortLabel}
+                </option>
+              ))}
+            </select>
           </div>
 
-          {monthAdsLogs.length === 0 ? (
+          {filteredAdsLogs.length === 0 ? (
             <p className="text-xs text-neutral-500 py-10 text-center">
-              Belum ada log iklan harian untuk {formatPeriodLabel('monthly', monthYm)}. Tim DM bisa mulai input di form sebelah kiri setiap malam!
+              Belum ada log iklan harian untuk filter ini. Tim DM bisa mulai input di form sebelah kiri setiap malam!
             </p>
           ) : (
-            <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-              {monthAdsLogs.map((l) => {
-                const rule = ADS_CHANNEL_RULES[l.channel]
-                const ev = evaluateRoasStatus(l.channel, l.spend_amount, l.ad_revenue)
-                const badge =
-                  ev.status === 'scale'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : ev.status === 'watch'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-red-50 text-red-700 border-red-200'
-                return (
-                  <div
-                    key={l.id}
-                    className="rounded-xl border border-neutral-200 p-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-brand-plum">{l.log_date}</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${rule.badgeClass}`}>
-                          {rule.shortLabel}
-                        </span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badge}`}>
-                          ROAS {ev.roas}x
-                        </span>
-                        {l.ctr_pct != null && (
-                          <span className="text-[10px] text-neutral-500">CTR {l.ctr_pct}%</span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-neutral-600">
-                        Spend <strong>{formatIdr(l.spend_amount)}</strong> → Omzet Iklan{' '}
-                        <strong className="text-emerald-700">{formatIdr(l.ad_revenue)}</strong>
-                        {l.notes ? ` • ${l.notes}` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm('Hapus log iklan ini?')) deleteLog.mutate(l.id)
-                      }}
-                      className="text-neutral-400 hover:text-red-600 self-end sm:self-center cursor-pointer"
+            <>
+              <div className="space-y-2">
+                {logsPagination.paginatedItems.map((l) => {
+                  const rule = ADS_CHANNEL_RULES[l.channel]
+                  const ev = evaluateRoasStatus(l.channel, l.spend_amount, l.ad_revenue)
+                  const badge =
+                    ev.status === 'scale'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : ev.status === 'watch'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-red-50 text-red-700 border-red-200'
+                  return (
+                    <div
+                      key={l.id}
+                      className="rounded-xl border border-neutral-200 p-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                     >
-                      <HandDrawnIcon name="trash" size={14} />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-brand-plum">{l.log_date}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${rule.badgeClass}`}>
+                            {rule.shortLabel}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badge}`}>
+                            ROAS {ev.roas}x
+                          </span>
+                          {l.ctr_pct != null && (
+                            <span className="text-[10px] text-neutral-500">CTR {l.ctr_pct}%</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-neutral-600">
+                          Spend <strong>{formatIdr(l.spend_amount)}</strong> → Omzet Iklan{' '}
+                          <strong className="text-emerald-700">{formatIdr(l.ad_revenue)}</strong>
+                          {l.notes ? ` • ${l.notes}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 self-end sm:self-center">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadLogForEdit(l)}
+                          className="p-1.5 rounded-lg border border-neutral-200 text-neutral-500 hover:text-brand-plum cursor-pointer"
+                          title="Edit log iklan"
+                        >
+                          <HandDrawnIcon name="edit" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Hapus log iklan ini?')) deleteLog.mutate(l.id)
+                          }}
+                          className="p-1.5 rounded-lg border border-neutral-200 text-neutral-400 hover:text-red-600 cursor-pointer"
+                          title="Hapus log iklan"
+                        >
+                          <HandDrawnIcon name="trash" size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <Pagination
+                currentPage={logsPagination.page}
+                totalPages={logsPagination.totalPages}
+                onPageChange={logsPagination.setPage}
+                totalItems={logsPagination.totalItems}
+                itemsPerPage={logsPagination.pageSize}
+              />
+            </>
           )}
         </section>
       </div>

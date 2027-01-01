@@ -26,7 +26,7 @@ export async function getOfflineOverviewAction(): Promise<OfflineOverviewData> {
 
   const [eventsRes, salesRes, saleItemsRes, wallets, variants] = await Promise.all([
     db.from('offline_events').select('*').order('start_date', { ascending: false }),
-    db.from('offline_sales').select('*').order('sale_date', { ascending: false }).limit(120),
+    db.from('offline_sales').select('*').order('sale_date', { ascending: false }).limit(1000),
     db.from('offline_sale_items').select('*'),
     recalculateWalletBalances(db),
     fetchErpVariants(db),
@@ -393,4 +393,380 @@ export async function createOfflineSaleAction(
     net_amount: calc.netAmount,
     cashflow_recorded: cashflowRecorded,
   }
+}
+
+const updateOfflineSaleSchema = createOfflineSaleSchema.extend({
+  id: z.string().uuid(),
+})
+
+export async function updateOfflineSaleAction(
+  input: z.input<typeof updateOfflineSaleSchema>
+): Promise<{ id: string; net_amount: number }> {
+  const { user } = await requireAdmin()
+  const parsed = updateOfflineSaleSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: existing, error: sErr } = await db
+    .from('offline_sales')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (sErr || !existing) wrapErpDbError(sErr, 'Transaksi penjualan tidak ditemukan')
+
+  const { data: oldItems } = await db
+    .from('offline_sale_items')
+    .select('*')
+    .eq('sale_id', parsed.id)
+
+  const oldBucket: StockBucket =
+    (existing.stock_bucket as StockBucket | null) ??
+    getDefaultStockBucketForChannel(existing.channel)
+  const newBucket: StockBucket =
+    parsed.stock_bucket ?? getDefaultStockBucketForChannel(parsed.channel)
+  const oldCol = BUCKET_COLUMN_MAP[oldBucket]
+  const newCol = BUCKET_COLUMN_MAP[newBucket]
+
+  // 1) Restore old items stock first
+  for (const oi of oldItems || []) {
+    const qty = Number(oi.qty || 0)
+    if (qty <= 0) continue
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock, stock_reject, stock_sample, stock_display')
+      .eq('id', oi.variant_id)
+      .maybeSingle()
+    if (!vRow) continue
+    const before = Number((vRow as Record<string, unknown>)[oldCol] || 0)
+    const after = before + qty
+    await db
+      .from('product_variants')
+      .update({ [oldCol]: after })
+      .eq('id', oi.variant_id)
+  }
+
+  // 2) Deduct new items stock & log audit
+  for (const ni of parsed.items) {
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock, stock_reject, stock_sample, stock_display')
+      .eq('id', ni.variant_id)
+      .maybeSingle()
+    if (!vRow) continue
+    const before = Number((vRow as Record<string, unknown>)[newCol] || 0)
+    const after = Math.max(0, before - ni.qty)
+    await db
+      .from('product_variants')
+      .update({ [newCol]: after })
+      .eq('id', ni.variant_id)
+    await db.from('stock_mutations').insert({
+      variant_id: ni.variant_id,
+      type: 'adjustment',
+      qty: -ni.qty,
+      qty_before: before,
+      qty_after: after,
+      note: `Edit Penjualan ${parsed.channel.toUpperCase()} [${STOCK_BUCKET_LABELS[newBucket]}] ${existing.sale_code}`,
+      created_by: user.id,
+    })
+  }
+
+  if (oldBucket === 'grade_a' || newBucket === 'grade_a') {
+    revalidateStorefrontStockCache()
+  }
+
+  const isZeroHppRecovery = newBucket !== 'grade_a'
+  const shouldRecordCashflow =
+    parsed.channel === 'sample'
+      ? false
+      : parsed.record_cashflow ?? !isMarketplaceEscrowChannel(parsed.channel)
+
+  const grossAmount = parsed.items.reduce((acc, it) => acc + it.qty * it.unit_price, 0)
+  const totalHpp = isZeroHppRecovery
+    ? 0
+    : parsed.items.reduce((acc, it) => acc + it.qty * it.unit_hpp, 0)
+
+  const calc = calculateOfflineSaleBreakdown({
+    grossAmount: parsed.channel === 'sample' ? 0 : grossAmount,
+    discountAmount: parsed.channel === 'sample' ? 0 : parsed.discount_amount,
+    sharingFeePct: parsed.channel === 'sample' ? 0 : parsed.sharing_fee_pct,
+    qrisFeePct: parsed.channel === 'sample' ? 0 : parsed.qris_fee_pct,
+    totalHpp,
+  })
+
+  const { error: uErr } = await db
+    .from('offline_sales')
+    .update({
+      sale_date: parsed.sale_date,
+      channel: parsed.channel,
+      stock_bucket: newBucket,
+      record_cashflow: shouldRecordCashflow,
+      event_id: parsed.channel === 'event' ? parsed.event_id || null : null,
+      wallet_id: shouldRecordCashflow ? parsed.wallet_id || null : null,
+      customer_name: parsed.customer_name?.trim() || null,
+      gross_amount: calc.grossAmount,
+      discount_amount: calc.discountAmount,
+      sharing_fee_pct: parsed.sharing_fee_pct,
+      sharing_fee_amount: calc.sharingFeeAmount,
+      qris_fee_pct: parsed.qris_fee_pct,
+      qris_fee_amount: calc.qrisFeeAmount,
+      net_amount: calc.netAmount,
+      total_hpp: calc.totalHpp,
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memperbarui transaksi penjualan')
+
+  await db.from('offline_sale_items').delete().eq('sale_id', parsed.id)
+  await db.from('offline_sale_items').insert(
+    parsed.items.map((it) => ({
+      sale_id: parsed.id,
+      variant_id: it.variant_id,
+      sku: it.sku,
+      product_name: it.product_name,
+      variant_name: it.variant_name,
+      qty: it.qty,
+      unit_price: Math.round(parsed.channel === 'sample' ? 0 : it.unit_price),
+      unit_hpp: isZeroHppRecovery ? 0 : Math.round(it.unit_hpp),
+      subtotal: Math.round(parsed.channel === 'sample' ? 0 : it.qty * it.unit_price),
+    }))
+  )
+
+  const { data: cfRow } = await db
+    .from('cashflow_entries')
+    .select('id')
+    .eq('reference_type', 'offline_sale')
+    .eq('reference_id', parsed.id)
+    .maybeSingle()
+
+  if (shouldRecordCashflow && calc.netAmount > 0 && parsed.wallet_id) {
+    const cat =
+      parsed.channel === 'shopee_manual'
+        ? 'Payout Shopee'
+        : parsed.channel === 'tiktok_manual'
+          ? 'Payout TikTok Shop'
+          : parsed.channel === 'event'
+            ? 'Penjualan Offline / Bazar'
+            : 'Penjualan WA / Rijek'
+    const desc = `Jual ${parsed.channel.toUpperCase()} ${existing.sale_code}${parsed.customer_name ? ` - ${parsed.customer_name}` : ''}`
+    if (cfRow) {
+      await db
+        .from('cashflow_entries')
+        .update({
+          entry_date: parsed.sale_date,
+          wallet_id: parsed.wallet_id,
+          category: cat,
+          amount: calc.netAmount,
+          description: desc,
+        })
+        .eq('id', cfRow.id)
+    } else {
+      await db.from('cashflow_entries').insert({
+        entry_date: parsed.sale_date,
+        entry_type: 'in',
+        wallet_id: parsed.wallet_id,
+        category: cat,
+        amount: calc.netAmount,
+        reference_type: 'offline_sale',
+        reference_id: parsed.id,
+        description: desc,
+        created_by: user.id,
+      })
+    }
+  } else if (cfRow) {
+    await db.from('cashflow_entries').delete().eq('id', cfRow.id)
+  }
+
+  await recalculateWalletBalances(db)
+  return { id: parsed.id, net_amount: calc.netAmount }
+}
+
+export async function deleteOfflineSaleAction(saleId: string): Promise<void> {
+  const { user } = await requireAdmin()
+  const db = getErpDb()
+
+  const { data: sale, error: sErr } = await db
+    .from('offline_sales')
+    .select('*')
+    .eq('id', saleId)
+    .single()
+  if (sErr || !sale) wrapErpDbError(sErr, 'Transaksi penjualan tidak ditemukan')
+
+  const { data: items } = await db
+    .from('offline_sale_items')
+    .select('*')
+    .eq('sale_id', saleId)
+
+  const stockBucket: StockBucket =
+    (sale.stock_bucket as StockBucket | null) ?? getDefaultStockBucketForChannel(sale.channel)
+  const bucketCol = BUCKET_COLUMN_MAP[stockBucket]
+
+  for (const it of items || []) {
+    const qty = Number(it.qty || 0)
+    if (qty <= 0) continue
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock, stock_reject, stock_sample, stock_display')
+      .eq('id', it.variant_id)
+      .maybeSingle()
+    if (!vRow) continue
+    const before = Number((vRow as Record<string, unknown>)[bucketCol] || 0)
+    const after = before + qty
+    await db
+      .from('product_variants')
+      .update({ [bucketCol]: after })
+      .eq('id', it.variant_id)
+    await db.from('stock_mutations').insert({
+      variant_id: it.variant_id,
+      type: 'in',
+      qty,
+      qty_before: before,
+      qty_after: after,
+      note: `Void/Hapus Penjualan ${String(sale.channel || '').toUpperCase()} [${STOCK_BUCKET_LABELS[stockBucket]}] ${sale.sale_code}`,
+      created_by: user.id,
+    })
+  }
+
+  if (stockBucket === 'grade_a') {
+    revalidateStorefrontStockCache()
+  }
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'offline_sale')
+    .eq('reference_id', saleId)
+
+  await db.from('offline_sale_items').delete().eq('sale_id', saleId)
+  const { error: dErr } = await db.from('offline_sales').delete().eq('id', saleId)
+  if (dErr) wrapErpDbError(dErr, 'Gagal menghapus transaksi penjualan')
+
+  await recalculateWalletBalances(db)
+}
+
+const updateEventSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  location: z.string().nullable().optional(),
+  start_date: z.string().min(8),
+  end_date: z.string().nullable().optional(),
+  booth_rent_cost: z.number().nonnegative(),
+  deposit_amount: z.number().nonnegative(),
+  sharing_revenue_pct: z.number().min(0).max(100),
+  qris_fee_pct: z.number().min(0).max(100),
+  other_cost: z.number().nonnegative(),
+  status: z.enum(['upcoming', 'active', 'completed']),
+  sync_cashflow: z.boolean().default(true),
+  notes: z.string().nullable().optional(),
+})
+
+export async function updateOfflineEventAction(
+  input: z.input<typeof updateEventSchema>
+): Promise<{ id: string }> {
+  await requireAdmin()
+  const parsed = updateEventSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: existing, error: fErr } = await db
+    .from('offline_events')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (fErr || !existing) wrapErpDbError(fErr, 'Event tidak ditemukan')
+
+  const nextDepositStatus =
+    parsed.deposit_amount <= 0
+      ? 'none'
+      : existing.deposit_status === 'returned'
+        ? 'returned'
+        : 'held'
+
+  const { error: uErr } = await db
+    .from('offline_events')
+    .update({
+      name: parsed.name.trim(),
+      location: parsed.location?.trim() || null,
+      start_date: parsed.start_date,
+      end_date: parsed.end_date || null,
+      booth_rent_cost: Math.round(parsed.booth_rent_cost),
+      deposit_amount: Math.round(parsed.deposit_amount),
+      deposit_status: nextDepositStatus,
+      sharing_revenue_pct: parsed.sharing_revenue_pct,
+      qris_fee_pct: parsed.qris_fee_pct,
+      other_cost: Math.round(parsed.other_cost),
+      status: parsed.status,
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memperbarui event offline')
+
+  if (parsed.sync_cashflow) {
+    const { data: cfRows } = await db
+      .from('cashflow_entries')
+      .select('id, category')
+      .eq('reference_type', 'offline_event')
+      .eq('reference_id', parsed.id)
+      .eq('entry_type', 'out')
+
+    for (const r of cfRows || []) {
+      if (r.category === 'Sewa Booth Event') {
+        await db
+          .from('cashflow_entries')
+          .update({
+            entry_date: parsed.start_date,
+            amount: Math.round(parsed.booth_rent_cost),
+            description: `Sewa Booth Event: ${parsed.name.trim()}`,
+          })
+          .eq('id', r.id)
+      } else if (r.category === 'Deposit Awal Event') {
+        await db
+          .from('cashflow_entries')
+          .update({
+            entry_date: parsed.start_date,
+            amount: Math.round(parsed.deposit_amount),
+            description: `Deposit Awal Event (Dapat Kembali): ${parsed.name.trim()}`,
+          })
+          .eq('id', r.id)
+      } else if (r.category === 'Transport & Operasional Event') {
+        await db
+          .from('cashflow_entries')
+          .update({
+            entry_date: parsed.start_date,
+            amount: Math.round(parsed.other_cost),
+            description: `Biaya Operasional/SPG/Transport Event: ${parsed.name.trim()}`,
+          })
+          .eq('id', r.id)
+      }
+    }
+    await recalculateWalletBalances(db)
+  }
+
+  return { id: parsed.id }
+}
+
+export async function deleteOfflineEventAction(eventId: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+
+  const { count, error: cErr } = await db
+    .from('offline_sales')
+    .select('id', { count: 'exact', head: true })
+    .eq('event_id', eventId)
+  if (cErr) wrapErpDbError(cErr, 'Gagal memeriksa transaksi event')
+  if ((count || 0) > 0) {
+    throw new Error(
+      `Event ini masih terhubung dengan ${count} transaksi penjualan. Hapus atau ubah transaksi terkait terlebih dahulu.`
+    )
+  }
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'offline_event')
+    .eq('reference_id', eventId)
+
+  const { error: dErr } = await db.from('offline_events').delete().eq('id', eventId)
+  if (dErr) wrapErpDbError(dErr, 'Gagal menghapus event offline')
+
+  await recalculateWalletBalances(db)
 }

@@ -12,6 +12,7 @@ export interface PaginationProps {
   className?: string
   showInfo?: boolean
   totalItems?: number
+  itemsPerPage?: number
 }
 
 export function Pagination({
@@ -20,10 +21,11 @@ export function Pagination({
   onPageChange,
   maxButtons = 5,
   className,
-  showInfo = false,
+  showInfo,
   totalItems,
 }: PaginationProps): React.JSX.Element | null {
   if (totalPages <= 1) return null
+  const shouldShowInfo = showInfo ?? totalItems !== undefined
 
   const maxVisible = Math.min(maxButtons, totalPages)
   let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2))
@@ -46,7 +48,7 @@ export function Pagination({
         className
       )}
     >
-      {showInfo && (
+      {shouldShowInfo && (
         <div className="text-xs font-sans text-neutral-500 font-medium">
           Menampilkan halaman <span className="font-bold text-brand-plum">{currentPage}</span> dari{' '}
           <span className="font-bold text-brand-plum">{totalPages}</span>

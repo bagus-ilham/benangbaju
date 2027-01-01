@@ -49,6 +49,14 @@ export class ReviewService {
   async adminTogglePinned(reviewId: string, isPinned: boolean): Promise<ApiResponse<boolean>> {
     return reviewRepository.adminTogglePinned(reviewId, isPinned)
   }
+
+  async adminDeleteReviewReply(replyId: string): Promise<ApiResponse<boolean>> {
+    return reviewRepository.adminDeleteReviewReply(replyId)
+  }
+
+  async adminDeleteReview(reviewId: string): Promise<ApiResponse<boolean>> {
+    return reviewRepository.adminDeleteReview(reviewId)
+  }
 }
 
 export const reviewService = new ReviewService()

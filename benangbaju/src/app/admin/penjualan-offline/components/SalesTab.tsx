@@ -2,9 +2,17 @@
 
 import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
+import { AdminSearchInput } from '@/shared/components/AdminSearchInput'
 import { Button } from '@/shared/components/Button'
+import { ErpVariantCombobox } from '@/shared/components/ErpVariantCombobox'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
-import { useCreateOfflineSale } from '@/modules/erp/hooks'
+import { Pagination } from '@/shared/components/Pagination'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
+import {
+  useCreateOfflineSale,
+  useDeleteOfflineSale,
+  useUpdateOfflineSale,
+} from '@/modules/erp/hooks'
 import {
   calculateOfflineSaleBreakdown,
   formatIdr,
@@ -39,13 +47,6 @@ export const CHANNEL_LABELS: Record<OfflineChannel, string> = {
   sample: 'Sample Gratis / Affiliate (Rp0)',
 }
 
-function getVariantBucketStock(v: ErpVariantOption, bucket: StockBucket): number {
-  if (bucket === 'reject') return v.stock_reject
-  if (bucket === 'sample') return v.stock_sample
-  if (bucket === 'display') return v.stock_display
-  return v.stock
-}
-
 interface SalesTabProps {
   events: OfflineEvent[]
   sales: OfflineSale[]
@@ -62,7 +63,10 @@ export function SalesTab({
   defaultWalletId,
 }: SalesTabProps): React.JSX.Element {
   const createSale = useCreateOfflineSale()
+  const updateSale = useUpdateOfflineSale()
+  const deleteSale = useDeleteOfflineSale()
 
+  // Create form state
   const [saleDate, setSaleDate] = useState(getTodayWib)
   const [channel, setChannel] = useState<OfflineChannel>('shopee_manual')
   const [stockBucket, setStockBucket] = useState<StockBucket>('grade_a')
@@ -78,9 +82,43 @@ export function SalesTab({
     { variant_id: '', qty: '1', unit_price: '' },
   ])
 
+  // Search & Filter state for Sales History
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterChannel, setFilterChannel] = useState<'all' | OfflineChannel>('all')
+
+  // Edit Sale Modal state
+  const [editingSale, setEditingSale] = useState<OfflineSale | null>(null)
+  const [editDate, setEditDate] = useState('')
+  const [editChannel, setEditChannel] = useState<OfflineChannel>('shopee_manual')
+  const [editBucket, setEditBucket] = useState<StockBucket>('grade_a')
+  const [editRecordCf, setEditRecordCf] = useState<boolean>(false)
+  const [editEventId, setEditEventId] = useState('')
+  const [editWalletId, setEditWalletId] = useState('')
+  const [editCustomer, setEditCustomer] = useState('')
+  const [editDiscount, setEditDiscount] = useState('0')
+  const [editSharing, setEditSharing] = useState('0')
+  const [editQris, setEditQris] = useState('0')
+  const [editNotes, setEditNotes] = useState('')
+  const [editItems, setEditItems] = useState<DraftSaleItem[]>([])
+
   const variantMap = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants])
   const isEscrowChannel = isMarketplaceEscrowChannel(channel)
   const isZeroHppRecovery = stockBucket !== 'grade_a'
+
+  const filteredSales = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return sales.filter((s) => {
+      if (filterChannel !== 'all' && s.channel !== filterChannel) return false
+      if (q) {
+        const itemsText = s.items.map((it) => `${it.sku} ${it.product_name} ${it.variant_name}`).join(' ')
+        const hay = `${s.sale_code} ${s.sale_date} ${s.customer_name || ''} ${s.event_name || ''} ${s.notes || ''} ${itemsText}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [sales, searchQuery, filterChannel])
+
+  const pagination = useClientPagination(filteredSales, { initialPageSize: 15 })
 
   const handleChannelChange = (next: OfflineChannel) => {
     setChannel(next)
@@ -126,6 +164,89 @@ export function SalesTab({
       totalHpp,
     })
   }, [saleItems, variantMap, channel, discountAmount, sharingFeePct, qrisFeePct, isZeroHppRecovery])
+
+  const openEditSaleModal = (s: OfflineSale) => {
+    setEditingSale(s)
+    setEditDate(s.sale_date)
+    setEditChannel(s.channel)
+    setEditBucket(s.stock_bucket || getDefaultStockBucketForChannel(s.channel))
+    setEditRecordCf(s.record_cashflow !== false)
+    setEditEventId(s.event_id || '')
+    setEditWalletId(s.wallet_id || defaultWalletId)
+    setEditCustomer(s.customer_name || '')
+    setEditDiscount(String(s.discount_amount || 0))
+    setEditSharing(String(s.sharing_fee_pct || 0))
+    setEditQris(String(s.qris_fee_pct || 0))
+    setEditNotes(s.notes || '')
+    setEditItems(
+      s.items.map((it) => ({
+        variant_id: it.variant_id,
+        qty: String(it.qty),
+        unit_price: String(it.unit_price),
+      }))
+    )
+  }
+
+  const handleSaveEditSale = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingSale) return
+    const validItems = editItems
+      .filter((it) => it.variant_id && Number(it.qty) > 0)
+      .map((it) => {
+        const v = variantMap.get(it.variant_id)!
+        return {
+          variant_id: v.id,
+          sku: v.sku,
+          product_name: v.product_name,
+          variant_name: v.variant_name,
+          qty: Math.round(Number(it.qty)),
+          unit_price: editChannel === 'sample' ? 0 : Math.max(0, Math.round(Number(it.unit_price) || 0)),
+          unit_hpp: v.hpp_cost,
+        }
+      })
+    if (validItems.length === 0) {
+      toast.error('Tambahkan minimal 1 item produk')
+      return
+    }
+    try {
+      const shouldCf = editChannel === 'sample' ? false : editRecordCf
+      await updateSale.mutateAsync({
+        id: editingSale.id,
+        sale_date: editDate,
+        channel: editChannel,
+        stock_bucket: editBucket,
+        record_cashflow: shouldCf,
+        event_id: editChannel === 'event' ? editEventId || null : null,
+        wallet_id: shouldCf ? editWalletId || defaultWalletId : null,
+        customer_name: editCustomer.trim() || null,
+        discount_amount: editChannel === 'sample' ? 0 : Number(editDiscount) || 0,
+        sharing_fee_pct: editChannel === 'sample' ? 0 : Number(editSharing) || 0,
+        qris_fee_pct: editChannel === 'sample' ? 0 : Number(editQris) || 0,
+        notes: editNotes.trim() || null,
+        items: validItems,
+      })
+      toast.success(`Transaksi ${editingSale.sale_code} diperbarui & stok/kas disinkronkan`)
+      setEditingSale(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui penjualan')
+    }
+  }
+
+  const handleDeleteSale = async (s: OfflineSale) => {
+    if (
+      !window.confirm(
+        `Void / Hapus transaksi ${s.sale_code}? Stok seluruh item akan otomatis dikembalikan ke gudang & catatan kas (jika ada) akan dihapus.`
+      )
+    ) {
+      return
+    }
+    try {
+      await deleteSale.mutateAsync(s.id)
+      toast.success(`Transaksi ${s.sale_code} dihapus & stok dikembalikan`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus transaksi')
+    }
+  }
 
   const handleSubmitSale = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -314,7 +435,7 @@ export function SalesTab({
             )}
           </div>
 
-          {/* Multi-item picker */}
+          {/* Multi-item picker with Searchable Combobox */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-brand-plum">
@@ -333,38 +454,32 @@ export function SalesTab({
             {saleItems.map((it, idx) => (
               <div key={idx} className="rounded-xl bg-neutral-50 border border-neutral-200 p-2.5 space-y-2">
                 <div className="flex items-center gap-2">
-                  <select
-                    value={it.variant_id}
-                    onChange={(e) => {
-                      const val = e.target.value
-                      const v = variantMap.get(val)
-                      setSaleItems((prev) =>
-                        prev.map((row, i) =>
-                          i === idx
-                            ? {
-                                ...row,
-                                variant_id: val,
-                                unit_price: v ? String(channel === 'sample' ? 0 : v.price) : row.unit_price,
-                              }
-                            : row
+                  <div className="flex-1 min-w-0">
+                    <ErpVariantCombobox
+                      variants={variants}
+                      value={it.variant_id}
+                      stockBucket={stockBucket}
+                      onChange={(val, v) => {
+                        setSaleItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? {
+                                  ...row,
+                                  variant_id: val,
+                                  unit_price: v ? String(channel === 'sample' ? 0 : v.price) : row.unit_price,
+                                }
+                              : row
+                          )
                         )
-                      )
-                    }}
-                    className="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-xs bg-white"
-                  >
-                    <option value="">-- Pilih Varian (SKU + Warna + Ukuran) --</option>
-                    {variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        [{v.sku}] {v.product_name} — {v.variant_name} ({STOCK_BUCKET_LABELS[stockBucket]}:{' '}
-                        {getVariantBucketStock(v, stockBucket)})
-                      </option>
-                    ))}
-                  </select>
+                      }}
+                      placeholder="Cari SKU, nama baju, warna, ukuran..."
+                    />
+                  </div>
                   {saleItems.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setSaleItems((prev) => prev.filter((_, i) => i !== idx))}
-                      className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                      className="text-neutral-400 hover:text-red-600 cursor-pointer shrink-0"
                     >
                       <HandDrawnIcon name="trash" size={14} />
                     </button>
@@ -496,53 +611,370 @@ export function SalesTab({
         </form>
       </section>
 
-      {/* Recent Sales */}
-      <section className="lg:col-span-6 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-3">
-        <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
-          Riwayat Penjualan &amp; Potong Stok ({sales.length})
-        </h3>
-        {sales.length === 0 ? (
+      {/* Recent Sales with Search, Filter & Pagination */}
+      <section className="lg:col-span-6 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="space-y-2.5">
+          <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
+            Riwayat Penjualan &amp; Potong Stok ({filteredSales.length})
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminSearchInput
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val)
+                pagination.setPage(1)
+              }}
+              placeholder="Cari kode, pembeli, SKU, produk..."
+              className="flex-1 min-w-[180px]"
+            />
+            <select
+              value={filterChannel}
+              onChange={(e) => {
+                setFilterChannel(e.target.value as 'all' | OfflineChannel)
+                pagination.setPage(1)
+              }}
+              className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="all">Semua Channel</option>
+              {(Object.keys(CHANNEL_LABELS) as OfflineChannel[]).map((ch) => (
+                <option key={ch} value={ch}>
+                  {CHANNEL_LABELS[ch]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {filteredSales.length === 0 ? (
           <p className="text-xs text-neutral-500 py-10 text-center">
-            Belum ada transaksi penjualan / potong stok tercatat.
+            Belum ada transaksi penjualan yang cocok dengan filter.
           </p>
         ) : (
-          <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
-            {sales.map((s) => (
-              <div key={s.id} className="rounded-xl border border-neutral-200 p-3.5 space-y-1.5 text-xs">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-brand-plum">{s.sale_code}</span>
-                    <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-brand-cream text-brand-plum font-semibold">
-                      {CHANNEL_LABELS[s.channel] || s.channel}
-                    </span>
-                    <p className="text-[11px] text-neutral-500 mt-0.5">
-                      {s.sale_date}
-                      {s.event_name ? ` • ${s.event_name}` : ''}
-                      {s.customer_name ? ` • ${s.customer_name}` : ''}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="font-bold text-emerald-700">{formatIdr(s.net_amount)}</p>
-                    {s.record_cashflow === false && (
-                      <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-blue-soft text-brand-blue-text">
-                        Potong Stok (Escrow)
+          <>
+            <div className="space-y-2.5">
+              {pagination.paginatedItems.map((s) => (
+                <div key={s.id} className="rounded-xl border border-neutral-200 p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-brand-plum">{s.sale_code}</span>
+                      <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-brand-cream text-brand-plum font-semibold">
+                        {CHANNEL_LABELS[s.channel] || s.channel}
                       </span>
-                    )}
-                    {(s.sharing_fee_amount > 0 || s.qris_fee_amount > 0) && (
-                      <p className="text-[10px] text-neutral-500">
-                        Fee: {formatIdr(s.sharing_fee_amount + s.qris_fee_amount)}
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        {s.sale_date}
+                        {s.event_name ? ` • ${s.event_name}` : ''}
+                        {s.customer_name ? ` • ${s.customer_name}` : ''}
                       </p>
-                    )}
+                    </div>
+                    <div className="flex items-start gap-2 shrink-0">
+                      <div className="text-right">
+                        <p className="font-bold text-emerald-700">{formatIdr(s.net_amount)}</p>
+                        {s.record_cashflow === false && (
+                          <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-blue-soft text-brand-blue-text">
+                            Potong Stok (Escrow)
+                          </span>
+                        )}
+                        {(s.sharing_fee_amount > 0 || s.qris_fee_amount > 0) && (
+                          <p className="text-[10px] text-neutral-500">
+                            Fee: {formatIdr(s.sharing_fee_amount + s.qris_fee_amount)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditSaleModal(s)}
+                          className="p-1.5 rounded-lg border border-neutral-200 text-neutral-500 hover:text-brand-plum hover:bg-brand-cream/60 cursor-pointer"
+                          title="Edit Transaksi"
+                        >
+                          <HandDrawnIcon name="edit" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSale(s)}
+                          className="p-1.5 rounded-lg border border-neutral-200 text-neutral-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                          title="Void / Hapus Transaksi"
+                        >
+                          <HandDrawnIcon name="trash" size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-neutral-600">
+                    {s.items.map((it) => `${it.qty}x ${it.product_name} (${it.variant_name})`).join(', ')}
                   </div>
                 </div>
-                <div className="text-[11px] text-neutral-600">
-                  {s.items.map((it) => `${it.qty}x ${it.product_name} (${it.variant_name})`).join(', ')}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+
+            <Pagination
+              currentPage={pagination.page}
+              totalPages={pagination.totalPages}
+              onPageChange={pagination.setPage}
+              totalItems={pagination.totalItems}
+              itemsPerPage={pagination.pageSize}
+            />
+          </>
         )}
       </section>
+
+      {/* MODAL EDIT TRANSAKSI PENJUALAN */}
+      {editingSale && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-5 shadow-xl border border-neutral-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
+                Edit Transaksi — {editingSale.sale_code}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingSale(null)}
+                className="text-neutral-400 hover:text-brand-plum cursor-pointer"
+              >
+                <HandDrawnIcon name="close" size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditSale} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Tanggal</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Channel</label>
+                  <select
+                    value={editChannel}
+                    onChange={(e) => setEditChannel(e.target.value as OfflineChannel)}
+                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 bg-white"
+                  >
+                    {(Object.keys(CHANNEL_LABELS) as OfflineChannel[]).map((ch) => (
+                      <option key={ch} value={ch}>
+                        {CHANNEL_LABELS[ch]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Ember Stok</label>
+                  <select
+                    value={editBucket}
+                    onChange={(e) => setEditBucket(e.target.value as StockBucket)}
+                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 bg-white"
+                  >
+                    {(Object.keys(STOCK_BUCKET_LABELS) as StockBucket[]).map((b) => (
+                      <option key={b} value={b}>
+                        {STOCK_BUCKET_LABELS[b]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Pembeli / No. Order</label>
+                  <input
+                    type="text"
+                    value={editCustomer}
+                    onChange={(e) => setEditCustomer(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              {editChannel === 'event' && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Event Bazar</label>
+                  <select
+                    value={editEventId}
+                    onChange={(e) => setEditEventId(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white"
+                  >
+                    <option value="">-- Tanpa Event --</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editChannel !== 'sample' && (
+                <div className="space-y-2 rounded-xl bg-neutral-50 border border-neutral-200 p-3">
+                  <label className="flex items-center gap-2 text-brand-plum font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editRecordCf}
+                      onChange={(e) => setEditRecordCf(e.target.checked)}
+                    />
+                    <span>Catat Uang Masuk ke Dompet</span>
+                  </label>
+                  {editRecordCf && (
+                    <select
+                      value={editWalletId}
+                      onChange={(e) => setEditWalletId(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 bg-white"
+                    >
+                      {wallets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase text-brand-plum">Item Produk</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditItems((prev) => [...prev, { variant_id: '', qty: '1', unit_price: '' }])
+                    }
+                    className="text-[11px] font-semibold text-brand-plum hover:underline cursor-pointer"
+                  >
+                    + Tambah Item
+                  </button>
+                </div>
+                {editItems.map((it, idx) => (
+                  <div key={idx} className="rounded-xl bg-neutral-50 border border-neutral-200 p-2.5 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <ErpVariantCombobox
+                          variants={variants}
+                          value={it.variant_id}
+                          stockBucket={editBucket}
+                          onChange={(val, v) =>
+                            setEditItems((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      variant_id: val,
+                                      unit_price: v ? String(editChannel === 'sample' ? 0 : v.price) : row.unit_price,
+                                    }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      {editItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setEditItems((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <HandDrawnIcon name="trash" size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-neutral-500">Qty</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={it.qty}
+                          onChange={(e) =>
+                            setEditItems((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, qty: e.target.value } : row))
+                            )
+                          }
+                          className="w-full rounded-lg border border-neutral-300 px-2 py-1.5 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-neutral-500">Harga / Pcs (Rp)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          disabled={editChannel === 'sample'}
+                          value={editChannel === 'sample' ? '0' : it.unit_price}
+                          onChange={(e) =>
+                            setEditItems((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, unit_price: e.target.value } : row))
+                            )
+                          }
+                          className="w-full rounded-lg border border-neutral-300 px-2 py-1.5 bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {editChannel !== 'sample' && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-neutral-600 mb-1">Diskon (Rp)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDiscount}
+                      onChange={(e) => setEditDiscount(e.target.value)}
+                      className="w-full rounded-xl border border-neutral-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-neutral-600 mb-1">Sharing (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={editSharing}
+                      onChange={(e) => setEditSharing(e.target.value)}
+                      className="w-full rounded-xl border border-neutral-300 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-neutral-600 mb-1">QRIS (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={editQris}
+                      onChange={(e) => setEditQris(e.target.value)}
+                      className="w-full rounded-xl border border-neutral-300 px-2.5 py-2"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Catatan</label>
+                <input
+                  type="text"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingSale(null)}>
+                  Batal
+                </Button>
+                <Button type="submit" variant="cta" size="sm" isLoading={updateSale.isPending}>
+                  Simpan Perubahan
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

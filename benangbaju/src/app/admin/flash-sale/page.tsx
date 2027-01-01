@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminFlashSales,
   useAdminCreateFlashSale,
@@ -8,7 +8,14 @@ import {
   useAdminDeleteFlashSale,
 } from '@/app/admin/hooks/useAdmin'
 import type { AdminFlashSaleListItem } from '@/modules/flash-sales/types'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import { FlashSaleListTable, FlashSaleFormModal, type FlashSaleFormItem } from './components'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
@@ -33,7 +40,24 @@ export interface VariantSimple {
 
 export default function AdminFlashSalesPage(): React.JSX.Element {
   const { data: campaignsRes, isLoading, refetch } = useAdminFlashSales()
-  const campaigns = campaignsRes?.data || []
+  const campaigns = useMemo(() => campaignsRes?.data || [], [campaignsRes])
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [marketFilter, setMarketFilter] = useState<'ALL' | 'ID' | 'MY'>('ALL')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
+
+  const filteredCampaigns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return campaigns.filter((camp) => {
+      if (marketFilter !== 'ALL' && (camp.target_market || 'ALL') !== marketFilter) return false
+      if (statusFilter === 'active' && !camp.is_active) return false
+      if (statusFilter === 'inactive' && camp.is_active) return false
+      if (q && !`${camp.name} ${camp.description || ''}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [campaigns, searchQuery, marketFilter, statusFilter])
+
+  const pagination = useClientPagination(filteredCampaigns, { initialPageSize: 15 })
 
   const createMutation = useAdminCreateFlashSale()
   const updateMutation = useAdminUpdateFlashSale()
@@ -217,13 +241,57 @@ export default function AdminFlashSalesPage(): React.JSX.Element {
         </Button>
       </AdminPageHeader>
 
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari nama campaign flash sale..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={marketFilter}
+          onChange={(e) => {
+            setMarketFilter(e.target.value as 'ALL' | 'ID' | 'MY')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="ALL">Semua Market</option>
+          <option value="ID">Indonesia (ID)</option>
+          <option value="MY">Malaysia (MY)</option>
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </div>
+
       <FlashSaleListTable
-        campaigns={campaigns}
+        campaigns={pagination.paginatedItems}
         isLoading={isLoading}
         onToggleActive={handleToggleActive}
         onDuplicate={handleDuplicate}
         onEdit={handleOpenEdit}
         onDelete={handleDelete}
+      />
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
       />
 
       <FlashSaleFormModal

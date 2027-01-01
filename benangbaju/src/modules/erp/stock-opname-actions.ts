@@ -18,7 +18,7 @@ export async function getStockOpnameDataAction(): Promise<StockOpnameOverviewDat
   const db = getErpDb()
   const [variants, histRes] = await Promise.all([
     fetchErpVariants(db),
-    db.from('stock_opnames').select('*').order('created_at', { ascending: false }).limit(20),
+    db.from('stock_opnames').select('*').order('created_at', { ascending: false }).limit(100),
   ])
   if (histRes.error) wrapErpDbError(histRes.error, 'Gagal memuat riwayat Stock Opname')
 
@@ -247,4 +247,71 @@ export async function transferStockBucketAction(
   }
 
   return { variant_id: parsed.variant_id, qty: parsed.qty }
+}
+
+export interface StockOpnameItemDetail {
+  id: string
+  variant_id: string
+  sku: string
+  product_name: string
+  variant_name: string
+  system_stock: number
+  physical_stock: number
+  physical_reject: number
+  physical_sample: number
+  physical_display: number
+  diff_qty: number
+  unit_hpp: number
+  diff_value: number
+}
+
+export async function getStockOpnameItemsAction(opnameId: string): Promise<StockOpnameItemDetail[]> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { data, error } = await db
+    .from('stock_opname_items')
+    .select('*')
+    .eq('opname_id', opnameId)
+    .order('sku', { ascending: true })
+  if (error) wrapErpDbError(error, 'Gagal memuat rincian item Stock Opname')
+  return (data || []).map((r) => ({
+    id: r.id,
+    variant_id: r.variant_id,
+    sku: r.sku,
+    product_name: r.product_name,
+    variant_name: r.variant_name,
+    system_stock: Number(r.system_stock || 0),
+    physical_stock: Number(r.physical_stock || 0),
+    physical_reject: Number(r.physical_reject || 0),
+    physical_sample: Number(r.physical_sample || 0),
+    physical_display: Number(r.physical_display || 0),
+    diff_qty: Number(r.diff_qty || 0),
+    unit_hpp: Number(r.unit_hpp || 0),
+    diff_value: Number(r.diff_value || 0),
+  }))
+}
+
+export async function updateStockOpnameAction(input: {
+  id: string
+  counted_at: string
+  notes?: string | null
+}): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  const { error } = await db
+    .from('stock_opnames')
+    .update({
+      counted_at: input.counted_at,
+      notes: input.notes?.trim() || null,
+    })
+    .eq('id', input.id)
+  if (error) wrapErpDbError(error, 'Gagal memperbarui catatan Stock Opname')
+}
+
+export async function deleteStockOpnameAction(opnameId: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+  await db.from('stock_opname_items').delete().eq('opname_id', opnameId)
+  const { error } = await db.from('stock_opnames').delete().eq('id', opnameId)
+  if (error) wrapErpDbError(error, 'Gagal menghapus riwayat Stock Opname')
 }

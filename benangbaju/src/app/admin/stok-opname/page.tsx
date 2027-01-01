@@ -4,15 +4,21 @@ import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AdminPageHeader } from '@/shared/components/AdminPageHeader'
 import { Button } from '@/shared/components/Button'
+import { ErpVariantCombobox } from '@/shared/components/ErpVariantCombobox'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
 import { Modal } from '@/shared/components/Modal'
+import { Pagination } from '@/shared/components/Pagination'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import {
   useStockOpnameData,
+  useStockOpnameItems,
   useFinalizeStockOpname,
   useTransferStockBucket,
+  useUpdateStockOpname,
+  useDeleteStockOpname,
 } from '@/modules/erp/hooks'
-import { formatIdr, getTodayWib, STOCK_BUCKET_LABELS } from '@/modules/erp/utils'
-import type { StockBucket } from '@/modules/erp/types'
+import { downloadCsvFile, formatIdr, getTodayWib, STOCK_BUCKET_LABELS } from '@/modules/erp/utils'
+import type { StockBucket, StockOpnameRecord } from '@/modules/erp/types'
 
 const BUCKETS: StockBucket[] = ['grade_a', 'reject', 'sample', 'display']
 
@@ -20,13 +26,16 @@ export default function StockOpnamePage(): React.JSX.Element {
   const { data, isLoading, error, refetch } = useStockOpnameData()
   const finalizeSo = useFinalizeStockOpname()
   const transferBucket = useTransferStockBucket()
+  const updateSo = useUpdateStockOpname()
+  const deleteSo = useDeleteStockOpname()
 
   const [search, setSearch] = useState('')
   const [countedAt, setCountedAt] = useState(getTodayWib)
   const [notes, setNotes] = useState('')
   const [onlyChanged, setOnlyChanged] = useState(false)
+  const [onlyActive, setOnlyActive] = useState(true)
 
-  // Local edits maps keyed by variant_id (falls back to server values when untouched)
+  // Local edits maps keyed by variant_id (preserved across pages!)
   const [physicalMap, setPhysicalMap] = useState<Record<string, string>>({})
   const [rejectMap, setRejectMap] = useState<Record<string, string>>({})
   const [sampleMap, setSampleMap] = useState<Record<string, string>>({})
@@ -41,6 +50,14 @@ export default function StockOpnamePage(): React.JSX.Element {
   const [tfTo, setTfTo] = useState<StockBucket>('display')
   const [tfQty, setTfQty] = useState('1')
   const [tfNotes, setTfNotes] = useState('')
+
+  // History Detail & Edit Modals
+  const [detailSo, setDetailSo] = useState<StockOpnameRecord | null>(null)
+  const { data: detailItems = [], isLoading: loadingDetail } = useStockOpnameItems(detailSo?.id ?? null)
+
+  const [editingSo, setEditingSo] = useState<StockOpnameRecord | null>(null)
+  const [editSoDate, setEditSoDate] = useState('')
+  const [editSoNotes, setEditSoNotes] = useState('')
 
   const variants = useMemo(() => data?.variants ?? [], [data])
   const history = useMemo(() => data?.history ?? [], [data])
@@ -77,7 +94,6 @@ export default function StockOpnamePage(): React.JSX.Element {
         isExcluded,
         diff,
         anyBucketChanged,
-        // Balance Sheet ONLY values physical Grade A stock (virtual add-ons/PO slots & Reject/Sample/Display = Rp0)
         assetValue: isExcluded ? 0 : physical * hpp,
       }
     })
@@ -86,6 +102,7 @@ export default function StockOpnamePage(): React.JSX.Element {
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase()
     return computedRows.filter((r) => {
+      if (onlyActive && !r.is_active) return false
       if (onlyChanged && !r.anyBucketChanged) return false
       if (!q) return true
       return (
@@ -94,7 +111,10 @@ export default function StockOpnamePage(): React.JSX.Element {
         r.variant_name.toLowerCase().includes(q)
       )
     })
-  }, [computedRows, search, onlyChanged])
+  }, [computedRows, search, onlyChanged, onlyActive])
+
+  const soPagination = useClientPagination(filteredRows, { initialPageSize: 25 })
+  const historyPagination = useClientPagination(history, { initialPageSize: 10 })
 
   const totals = useMemo(() => {
     return computedRows.reduce(
@@ -200,6 +220,60 @@ export default function StockOpnamePage(): React.JSX.Element {
     }
   }
 
+  const handleSaveEditSo = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingSo) return
+    try {
+      await updateSo.mutateAsync({
+        id: editingSo.id,
+        counted_at: editSoDate,
+        notes: editSoNotes.trim() || null,
+      })
+      toast.success(`Catatan ${editingSo.opname_code} diperbarui`)
+      setEditingSo(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui SO')
+    }
+  }
+
+  const handleDeleteSo = async (h: StockOpnameRecord) => {
+    if (
+      !window.confirm(
+        `Hapus riwayat log ${h.opname_code} (${h.counted_at})? Catatan: stok produk live saat ini tidak akan di-rollback otomatis agar tidak merusak transaksi setelahnya.`
+      )
+    ) {
+      return
+    }
+    try {
+      await deleteSo.mutateAsync(h.id)
+      toast.success(`Riwayat ${h.opname_code} dihapus`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus riwayat SO')
+    }
+  }
+
+  const handleExportDetailCsv = () => {
+    if (!detailSo || detailItems.length === 0) return
+    const rows: string[][] = [
+      ['SKU', 'Produk', 'Varian', 'Sistem A', 'Fisik A', 'Selisih', 'Reject B', 'Sample', 'Display', 'HPP', 'Selisih Rp'],
+      ...detailItems.map((it) => [
+        it.sku,
+        it.product_name,
+        it.variant_name,
+        String(it.system_stock),
+        String(it.physical_stock),
+        String(it.diff_qty),
+        String(it.physical_reject),
+        String(it.physical_sample),
+        String(it.physical_display),
+        String(it.unit_hpp),
+        String(it.diff_value),
+      ]),
+    ]
+    downloadCsvFile(`Detail_SO_${detailSo.opname_code}_${detailSo.counted_at}.csv`, rows)
+    toast.success('CSV detail Stock Opname berhasil diunduh')
+  }
+
   if (isLoading) {
     return (
       <div className="space-y-4">
@@ -300,7 +374,10 @@ export default function StockOpnamePage(): React.JSX.Element {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                soPagination.setPage(1)
+              }}
               placeholder="Cari SKU, nama produk, warna, ukuran..."
               className="w-full rounded-xl border border-neutral-300 px-3.5 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand-plum/30"
             />
@@ -324,18 +401,48 @@ export default function StockOpnamePage(): React.JSX.Element {
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={onlyChanged}
-            onChange={(e) => setOnlyChanged(e.target.checked)}
-          />
-          <span>Tampilkan hanya varian yang berubah / memiliki selisih</span>
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlyActive}
+                onChange={(e) => {
+                  setOnlyActive(e.target.checked)
+                  soPagination.setPage(1)
+                }}
+              />
+              <span>Hanya produk aktif</span>
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs text-neutral-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlyChanged}
+                onChange={(e) => {
+                  setOnlyChanged(e.target.checked)
+                  soPagination.setPage(1)
+                }}
+              />
+              <span>Hanya varian yang berubah / selisih</span>
+            </label>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-neutral-600">
+            <span>Tampilkan:</span>
+            <select
+              value={soPagination.pageSize}
+              onChange={(e) => soPagination.setPageSize(Number(e.target.value))}
+              className="rounded-lg border border-neutral-300 px-2 py-1 text-xs bg-white"
+            >
+              <option value={25}>25 / halaman</option>
+              <option value={50}>50 / halaman</option>
+              <option value={100}>100 / halaman</option>
+            </select>
+          </div>
+        </div>
 
         {/* MOBILE CARDS */}
         <div className="space-y-2.5 md:hidden">
-          {filteredRows.map((r) => (
+          {soPagination.paginatedItems.map((r) => (
             <div key={r.id} className="rounded-xl border border-neutral-200 p-3 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -446,7 +553,7 @@ export default function StockOpnamePage(): React.JSX.Element {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredRows.map((r) => (
+              {soPagination.paginatedItems.map((r) => (
                 <tr key={r.id} className={`hover:bg-neutral-50 ${r.isExcluded ? 'opacity-60 bg-neutral-50/60' : ''}`}>
                   <td className="py-2.5 pr-3">
                     <span className="font-mono text-[11px] font-semibold text-brand-plum">{r.sku}</span>
@@ -537,6 +644,14 @@ export default function StockOpnamePage(): React.JSX.Element {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          currentPage={soPagination.page}
+          totalPages={soPagination.totalPages}
+          onPageChange={soPagination.setPage}
+          totalItems={soPagination.totalItems}
+          itemsPerPage={soPagination.pageSize}
+        />
       </section>
 
       {/* RIWAYAT STOCK OPNAME */}
@@ -547,28 +662,67 @@ export default function StockOpnamePage(): React.JSX.Element {
         {history.length === 0 ? (
           <p className="text-xs text-neutral-500 py-6 text-center">Belum ada riwayat Stock Opname.</p>
         ) : (
-          <div className="divide-y divide-neutral-100 text-xs">
-            {history.map((h) => (
-              <div key={h.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div>
-                  <span className="font-bold text-brand-plum">{h.opname_code}</span>
-                  <span className="text-neutral-500 ml-2">{h.counted_at}</span>
-                  {h.notes && <p className="text-[11px] text-neutral-500 mt-0.5">{h.notes}</p>}
+          <>
+            <div className="divide-y divide-neutral-100 text-xs">
+              {historyPagination.paginatedItems.map((h) => (
+                <div key={h.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-brand-plum">{h.opname_code}</span>
+                    <span className="text-neutral-500 ml-2">{h.counted_at}</span>
+                    {h.notes && <p className="text-[11px] text-neutral-500 mt-0.5">{h.notes}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                    <span>Grade A: <strong>{h.total_physical_qty} pcs</strong></span>
+                    <span>
+                      Selisih:{' '}
+                      <strong className={h.total_diff_qty < 0 ? 'text-red-600' : 'text-emerald-700'}>
+                        {h.total_diff_qty > 0 ? '+' : ''}
+                        {h.total_diff_qty} pcs
+                      </strong>
+                    </span>
+                    <span>Aset Grade A: <strong className="text-brand-plum">{formatIdr(h.total_asset_value)}</strong></span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDetailSo(h)}
+                        className="px-2 py-1 rounded-lg border border-neutral-200 text-brand-plum hover:bg-brand-cream/60 font-semibold cursor-pointer"
+                      >
+                        Detail
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSo(h)
+                          setEditSoDate(h.counted_at)
+                          setEditSoNotes(h.notes || '')
+                        }}
+                        className="p-1.5 rounded-lg border border-neutral-200 text-neutral-500 hover:text-brand-plum cursor-pointer"
+                        title="Edit Catatan SO"
+                      >
+                        <HandDrawnIcon name="edit" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSo(h)}
+                        className="p-1.5 rounded-lg border border-neutral-200 text-neutral-400 hover:text-red-600 cursor-pointer"
+                        title="Hapus Riwayat SO"
+                      >
+                        <HandDrawnIcon name="trash" size={13} />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-3 text-[11px]">
-                  <span>Grade A: <strong>{h.total_physical_qty} pcs</strong></span>
-                  <span>
-                    Selisih:{' '}
-                    <strong className={h.total_diff_qty < 0 ? 'text-red-600' : 'text-emerald-700'}>
-                      {h.total_diff_qty > 0 ? '+' : ''}
-                      {h.total_diff_qty} pcs
-                    </strong>
-                  </span>
-                  <span>Aset Grade A: <strong className="text-brand-plum">{formatIdr(h.total_asset_value)}</strong></span>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+
+            <Pagination
+              currentPage={historyPagination.page}
+              totalPages={historyPagination.totalPages}
+              onPageChange={historyPagination.setPage}
+              totalItems={historyPagination.totalItems}
+              itemsPerPage={historyPagination.pageSize}
+            />
+          </>
         )}
       </section>
 
@@ -589,19 +743,13 @@ export default function StockOpnamePage(): React.JSX.Element {
               <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
                 Pilih Varian (SKU + Warna + Ukuran)
               </label>
-              <select
-                required
+              <ErpVariantCombobox
+                variants={variants}
                 value={tfVariantId}
-                onChange={(e) => setTfVariantId(e.target.value)}
-                className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
-              >
-                <option value="">-- Pilih Varian --</option>
-                {variants.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    [{v.sku}] {v.product_name} ({v.variant_name}) — A:{v.stock} | R:{v.stock_reject} | S:{v.stock_sample} | D:{v.stock_display}
-                  </option>
-                ))}
-              </select>
+                showAllBuckets
+                onChange={(val) => setTfVariantId(val)}
+                placeholder="Cari SKU, nama baju, warna, ukuran..."
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -668,6 +816,107 @@ export default function StockOpnamePage(): React.JSX.Element {
             </div>
           </form>
         </div>
+      </Modal>
+
+      {/* MODAL DETAIL RIWAYAT SO */}
+      <Modal
+        isOpen={Boolean(detailSo)}
+        onClose={() => setDetailSo(null)}
+        title={detailSo ? `Rincian ${detailSo.opname_code} (${detailSo.counted_at})` : 'Detail SO'}
+        size="lg"
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-neutral-600">{detailSo?.notes || 'Tanpa catatan'}</p>
+            <Button size="sm" variant="secondary" onClick={handleExportDetailCsv} disabled={detailItems.length === 0}>
+              Export CSV
+            </Button>
+          </div>
+          {loadingDetail ? (
+            <p className="py-8 text-center text-neutral-500">Memuat rincian item...</p>
+          ) : detailItems.length === 0 ? (
+            <p className="py-8 text-center text-neutral-500">Tidak ada rincian item tersimpan.</p>
+          ) : (
+            <div className="max-h-[60vh] overflow-y-auto overflow-x-auto border border-neutral-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead className="sticky top-0 bg-brand-cream text-brand-plum">
+                  <tr>
+                    <th className="p-2">SKU & Produk</th>
+                    <th className="p-2 text-right">Sis. A</th>
+                    <th className="p-2 text-right">Fisik A</th>
+                    <th className="p-2 text-right">Selisih</th>
+                    <th className="p-2 text-right">R / S / D</th>
+                    <th className="p-2 text-right">HPP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {detailItems.map((it) => (
+                    <tr key={it.id}>
+                      <td className="p-2">
+                        <span className="font-mono font-semibold text-brand-plum">{it.sku}</span>
+                        <span className="ml-1.5 text-neutral-700">
+                          {it.product_name} ({it.variant_name})
+                        </span>
+                      </td>
+                      <td className="p-2 text-right">{it.system_stock}</td>
+                      <td className="p-2 text-right font-semibold">{it.physical_stock}</td>
+                      <td
+                        className={`p-2 text-right font-semibold ${
+                          it.diff_qty === 0 ? 'text-neutral-400' : it.diff_qty > 0 ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
+                        {it.diff_qty > 0 ? '+' : ''}
+                        {it.diff_qty}
+                      </td>
+                      <td className="p-2 text-right text-neutral-500">
+                        {it.physical_reject} / {it.physical_sample} / {it.physical_display}
+                      </td>
+                      <td className="p-2 text-right">{formatIdr(it.unit_hpp)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* MODAL EDIT CATATAN RIWAYAT SO */}
+      <Modal
+        isOpen={Boolean(editingSo)}
+        onClose={() => setEditingSo(null)}
+        title={editingSo ? `Edit Catatan ${editingSo.opname_code}` : 'Edit SO'}
+        size="sm"
+      >
+        <form onSubmit={handleSaveEditSo} className="space-y-3 text-xs">
+          <div>
+            <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Tanggal SO</label>
+            <input
+              type="date"
+              required
+              value={editSoDate}
+              onChange={(e) => setEditSoDate(e.target.value)}
+              className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Catatan</label>
+            <input
+              type="text"
+              value={editSoNotes}
+              onChange={(e) => setEditSoNotes(e.target.value)}
+              className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditingSo(null)}>
+              Batal
+            </Button>
+            <Button type="submit" variant="cta" size="sm" isLoading={updateSo.isPending}>
+              Simpan
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   )

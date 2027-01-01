@@ -58,3 +58,21 @@ export async function adminToggleReviewPinnedAction(reviewId: string, isPinned: 
   }
   return res
 }
+
+export async function adminDeleteReviewReplyAction(replyId: string) {
+  await requireAdmin()
+  const res = await reviewService.adminDeleteReviewReply(replyId)
+  if (res.success) {
+    revalidateStorefrontCache(['products'])
+  }
+  return res
+}
+
+export async function adminDeleteReviewAction(reviewId: string) {
+  await requireAdmin()
+  const res = await reviewService.adminDeleteReview(reviewId)
+  if (res.success) {
+    revalidateStorefrontCache(['products'])
+  }
+  return res
+}

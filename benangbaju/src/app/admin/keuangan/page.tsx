@@ -3,13 +3,18 @@
 import React, { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { AdminPageHeader } from '@/shared/components/AdminPageHeader'
+import { AdminSearchInput } from '@/shared/components/AdminSearchInput'
 import { Button } from '@/shared/components/Button'
 import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
+import { Pagination } from '@/shared/components/Pagination'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import {
   useFinanceOverview,
   useCreateCashflowEntry,
+  useUpdateCashflowEntry,
   useDeleteCashflowEntry,
   useUpdateWalletInitialBalance,
+  useUpdateInvestorLoanAllocations,
 } from '@/modules/erp/hooks'
 import {
   CASHFLOW_CATEGORIES,
@@ -18,13 +23,15 @@ import {
   formatIdr,
   getTodayWib,
 } from '@/modules/erp/utils'
-import type { CashflowEntryType } from '@/modules/erp/types'
+import type { CashflowEntry, CashflowEntryType, LoanAllocationItem } from '@/modules/erp/types'
 
 export default function KeuanganPage(): React.JSX.Element {
   const { data, isLoading, error, refetch } = useFinanceOverview()
   const createEntry = useCreateCashflowEntry()
+  const updateEntry = useUpdateCashflowEntry()
   const deleteEntry = useDeleteCashflowEntry()
   const updateInitialBal = useUpdateWalletInitialBalance()
+  const updateLoanAlloc = useUpdateInvestorLoanAllocations()
 
   // Form state for quick cashflow entry
   const [entryType, setEntryType] = useState<CashflowEntryType>('out')
@@ -37,9 +44,29 @@ export default function KeuanganPage(): React.JSX.Element {
   const [linkLoan, setLinkLoan] = useState<boolean>(false)
   const [loanBucket, setLoanBucket] = useState<string>(LOAN_BUCKETS[0].key)
 
-  // Filter state for ledger
+  // Filter & Search state for ledger
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const [filterType, setFilterType] = useState<'all' | CashflowEntryType>('all')
   const [filterWalletId, setFilterWalletId] = useState<string>('all')
+  const [filterMonth, setFilterMonth] = useState<string>('all')
+
+  // Edit Cashflow Modal state
+  const [editingEntry, setEditingEntry] = useState<CashflowEntry | null>(null)
+  const [editDate, setEditDate] = useState<string>('')
+  const [editType, setEditType] = useState<CashflowEntryType>('out')
+  const [editWalletId, setEditWalletId] = useState<string>('')
+  const [editTargetWalletId, setEditTargetWalletId] = useState<string>('')
+  const [editCategory, setEditCategory] = useState<string>('')
+  const [editAmount, setEditAmount] = useState<string>('')
+  const [editDescription, setEditDescription] = useState<string>('')
+  const [editLinkLoan, setEditLinkLoan] = useState<boolean>(false)
+  const [editLoanBucket, setEditLoanBucket] = useState<string>(LOAN_BUCKETS[0].key)
+
+  // Edit Modal Ayah Allocations Modal state
+  const [showLoanModal, setShowLoanModal] = useState<boolean>(false)
+  const [loanPrincipalInput, setLoanPrincipalInput] = useState<string>('')
+  const [loanNotesInput, setLoanNotesInput] = useState<string>('')
+  const [loanAllocDraft, setLoanAllocDraft] = useState<LoanAllocationItem[]>([])
 
   // Inline wallet initial balance editor
   const [editingWalletId, setEditingWalletId] = useState<string | null>(null)
@@ -53,16 +80,100 @@ export default function KeuanganPage(): React.JSX.Element {
   const effectiveTargetWalletId =
     targetWalletId || wallets.find((w) => w.id !== effectiveWalletId)?.id || ''
 
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>()
+    for (const e of data?.entries ?? []) {
+      if (e.entry_date && e.entry_date.length >= 7) set.add(e.entry_date.slice(0, 7))
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a))
+  }, [data])
+
   const filteredEntries = useMemo(() => {
     const list = data?.entries ?? []
+    const q = searchQuery.trim().toLowerCase()
     return list.filter((e) => {
       if (filterType !== 'all' && e.entry_type !== filterType) return false
       if (filterWalletId !== 'all' && e.wallet_id !== filterWalletId && e.target_wallet_id !== filterWalletId) {
         return false
       }
+      if (filterMonth !== 'all' && !e.entry_date.startsWith(filterMonth)) return false
+      if (q) {
+        const hay = `${e.description} ${e.category} ${e.wallet_name || ''} ${e.target_wallet_name || ''} ${e.loan_bucket || ''} ${e.entry_date}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
       return true
     })
-  }, [data, filterType, filterWalletId])
+  }, [data, filterType, filterWalletId, filterMonth, searchQuery])
+
+  const ledgerPagination = useClientPagination(filteredEntries, { initialPageSize: 15 })
+
+  const openEditEntryModal = (entry: CashflowEntry) => {
+    setEditingEntry(entry)
+    setEditDate(entry.entry_date)
+    setEditType(entry.entry_type)
+    setEditWalletId(entry.wallet_id)
+    setEditTargetWalletId(entry.target_wallet_id || wallets.find((w) => w.id !== entry.wallet_id)?.id || '')
+    setEditCategory(entry.category)
+    setEditAmount(String(entry.amount))
+    setEditDescription(entry.description)
+    setEditLinkLoan(Boolean(entry.loan_bucket))
+    setEditLoanBucket(entry.loan_bucket || LOAN_BUCKETS[0].key)
+  }
+
+  const handleSaveEditEntry = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingEntry) return
+    const numAmount = Number(editAmount.replace(/[^\d]/g, ''))
+    if (!numAmount || numAmount <= 0) {
+      toast.error('Nominal harus lebih dari Rp0')
+      return
+    }
+    try {
+      const isRepayment = editType === 'out' && editCategory === 'Pelunasan Pinjaman Ayah'
+      const isDisbursement = editType === 'in' && editCategory === 'Modal Pinjaman Ayah'
+      await updateEntry.mutateAsync({
+        id: editingEntry.id,
+        entry_date: editDate,
+        entry_type: editType,
+        wallet_id: editWalletId,
+        target_wallet_id: editType === 'transfer' ? editTargetWalletId : null,
+        category: editCategory,
+        amount: numAmount,
+        loan_id: (editLinkLoan || isRepayment || isDisbursement) && primaryLoan ? primaryLoan.id : null,
+        loan_bucket: editLinkLoan && !isRepayment && editType === 'out' ? editLoanBucket : null,
+        description: editDescription.trim(),
+      })
+      toast.success('Mutasi kas diperbarui & saldo dompet disinkronkan')
+      setEditingEntry(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui mutasi')
+    }
+  }
+
+  const openLoanModal = () => {
+    if (!primaryLoan) return
+    setLoanPrincipalInput(String(primaryLoan.principal_amount))
+    setLoanNotesInput(primaryLoan.notes || '')
+    setLoanAllocDraft(primaryLoan.allocations.map((a) => ({ ...a })))
+    setShowLoanModal(true)
+  }
+
+  const handleSaveLoanAllocations = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!primaryLoan) return
+    try {
+      await updateLoanAlloc.mutateAsync({
+        id: primaryLoan.id,
+        principal_amount: Number(loanPrincipalInput || 0),
+        notes: loanNotesInput.trim() || null,
+        allocations: loanAllocDraft.filter((a) => a.label.trim()),
+      })
+      toast.success('Plafon & alokasi Modal Ayah diperbarui')
+      setShowLoanModal(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan alokasi modal')
+    }
+  }
 
   const handleTypeChange = (next: CashflowEntryType) => {
     setEntryType(next)
@@ -552,9 +663,18 @@ export default function KeuanganPage(): React.JSX.Element {
               </p>
             </div>
             {primaryLoan && (
-              <span className="text-xs font-semibold px-3 py-1 rounded-full bg-brand-gold/40 text-brand-plum self-start">
-                {primaryLoan.code}
-              </span>
+              <div className="flex items-center gap-2 self-start">
+                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-brand-gold/40 text-brand-plum">
+                  {primaryLoan.code}
+                </span>
+                <button
+                  type="button"
+                  onClick={openLoanModal}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-brand-plum/20 text-brand-plum hover:bg-brand-cream cursor-pointer"
+                >
+                  Edit Alokasi
+                </button>
+              </div>
             )}
           </div>
 
@@ -627,10 +747,37 @@ export default function KeuanganPage(): React.JSX.Element {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminSearchInput
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val)
+                ledgerPagination.setPage(1)
+              }}
+              placeholder="Cari keterangan, kategori..."
+              className="w-full sm:w-56"
+            />
+            <select
+              value={filterMonth}
+              onChange={(e) => {
+                setFilterMonth(e.target.value)
+                ledgerPagination.setPage(1)
+              }}
+              className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
+            >
+              <option value="all">Semua Bulan</option>
+              {availableMonths.map((ym) => (
+                <option key={ym} value={ym}>
+                  {ym}
+                </option>
+              ))}
+            </select>
             <select
               value={filterType}
-              onChange={(e) => setFilterType(e.target.value as 'all' | CashflowEntryType)}
+              onChange={(e) => {
+                setFilterType(e.target.value as 'all' | CashflowEntryType)
+                ledgerPagination.setPage(1)
+              }}
               className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
             >
               <option value="all">Semua Tipe</option>
@@ -640,7 +787,10 @@ export default function KeuanganPage(): React.JSX.Element {
             </select>
             <select
               value={filterWalletId}
-              onChange={(e) => setFilterWalletId(e.target.value)}
+              onChange={(e) => {
+                setFilterWalletId(e.target.value)
+                ledgerPagination.setPage(1)
+              }}
               className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs bg-white"
             >
               <option value="all">Semua Dompet</option>
@@ -655,13 +805,13 @@ export default function KeuanganPage(): React.JSX.Element {
 
         {filteredEntries.length === 0 ? (
           <div className="text-center py-10 text-xs text-neutral-500">
-            Belum ada catatan mutasi kas. Mulai catat dari form di atas atau atur saldo awal 3 dompet Anda.
+            Belum ada catatan mutasi kas yang cocok dengan filter.
           </div>
         ) : (
           <>
             {/* Mobile Cards */}
             <div className="space-y-2.5 md:hidden">
-              {filteredEntries.map((entry) => (
+              {ledgerPagination.paginatedItems.map((entry) => (
                 <div
                   key={entry.id}
                   className="rounded-xl border border-neutral-200 bg-brand-cream/25 p-3 space-y-2 text-xs"
@@ -685,14 +835,24 @@ export default function KeuanganPage(): React.JSX.Element {
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEntry(entry.id)}
-                      className="text-neutral-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
-                      title="Hapus transaksi"
-                    >
-                      <HandDrawnIcon name="trash" size={14} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditEntryModal(entry)}
+                        className="text-neutral-500 hover:text-brand-plum p-1 cursor-pointer"
+                        title="Edit transaksi"
+                      >
+                        <HandDrawnIcon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEntry(entry.id)}
+                        className="text-neutral-400 hover:text-red-600 p-1 cursor-pointer"
+                        title="Hapus transaksi"
+                      >
+                        <HandDrawnIcon name="trash" size={14} />
+                      </button>
+                    </div>
                   </div>
                   <p className="text-neutral-800 font-medium leading-snug">{entry.description}</p>
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-neutral-200/70 text-[11px]">
@@ -732,7 +892,7 @@ export default function KeuanganPage(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
-                {filteredEntries.map((entry) => (
+                {ledgerPagination.paginatedItems.map((entry) => (
                   <tr key={entry.id} className="hover:bg-neutral-50">
                     <td className="py-3 pr-3 whitespace-nowrap text-neutral-600">{entry.entry_date}</td>
                     <td className="py-3 pr-3 whitespace-nowrap">
@@ -774,7 +934,15 @@ export default function KeuanganPage(): React.JSX.Element {
                       {entry.entry_type === 'in' ? '+' : entry.entry_type === 'out' ? '-' : ''}
                       {formatIdr(entry.amount)}
                     </td>
-                    <td className="py-3 text-right">
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEditEntryModal(entry)}
+                        className="text-neutral-500 hover:text-brand-plum p-1 cursor-pointer mr-1"
+                        title="Edit transaksi"
+                      >
+                        <HandDrawnIcon name="edit" size={14} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteEntry(entry.id)}
@@ -789,9 +957,274 @@ export default function KeuanganPage(): React.JSX.Element {
               </tbody>
             </table>
           </div>
+
+          <Pagination
+            currentPage={ledgerPagination.page}
+            totalPages={ledgerPagination.totalPages}
+            onPageChange={ledgerPagination.setPage}
+            totalItems={ledgerPagination.totalItems}
+            itemsPerPage={ledgerPagination.pageSize}
+          />
           </>
         )}
       </section>
+
+      {/* MODAL EDIT MUTASI KAS */}
+      {editingEntry && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-neutral-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
+                Edit Transaksi Kas
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingEntry(null)}
+                className="text-neutral-400 hover:text-brand-plum cursor-pointer"
+              >
+                <HandDrawnIcon name="close" size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditEntry} className="space-y-3 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                {(['out', 'in', 'transfer'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setEditType(t)
+                      if (!(CASHFLOW_CATEGORIES[t] as readonly string[]).includes(editCategory)) {
+                        setEditCategory(CASHFLOW_CATEGORIES[t][0])
+                      }
+                    }}
+                    className={`py-2 rounded-xl font-semibold border cursor-pointer ${
+                      editType === t
+                        ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke'
+                        : 'bg-neutral-50 text-neutral-600 border-neutral-200'
+                    }`}
+                  >
+                    {t === 'out' ? 'Kas Keluar' : t === 'in' ? 'Kas Masuk' : 'Transfer'}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Tanggal</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Nominal (Rp)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className={editType === 'transfer' ? 'grid grid-cols-2 gap-3' : ''}>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                    {editType === 'transfer' ? 'Dari Dompet' : 'Dompet'}
+                  </label>
+                  <select
+                    value={editWalletId}
+                    onChange={(e) => setEditWalletId(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white"
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {editType === 'transfer' && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Ke Dompet</label>
+                    <select
+                      value={editTargetWalletId}
+                      onChange={(e) => setEditTargetWalletId(e.target.value)}
+                      className="w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white"
+                    >
+                      {wallets
+                        .filter((w) => w.id !== editWalletId)
+                        .map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Kategori</label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white"
+                >
+                  {Array.from(new Set([...CASHFLOW_CATEGORIES[editType], editCategory])).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Keterangan</label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                />
+              </div>
+
+              {editType === 'out' && primaryLoan && editCategory !== 'Pelunasan Pinjaman Ayah' && (
+                <div className="rounded-xl bg-brand-cream/60 border border-brand-plum/15 p-3 space-y-2">
+                  <label className="flex items-center gap-2 font-medium text-brand-plum cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editLinkLoan}
+                      onChange={(e) => setEditLinkLoan(e.target.checked)}
+                    />
+                    <span>Potong dari Alokasi Modal Ayah</span>
+                  </label>
+                  {editLinkLoan && (
+                    <select
+                      value={editLoanBucket}
+                      onChange={(e) => setEditLoanBucket(e.target.value)}
+                      className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 bg-white"
+                    >
+                      {LOAN_BUCKETS.map((b) => (
+                        <option key={b.key} value={b.key}>
+                          {b.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingEntry(null)}>
+                  Batal
+                </Button>
+                <Button type="submit" variant="cta" size="sm" isLoading={updateEntry.isPending}>
+                  Simpan Perubahan
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDIT ALOKASI MODAL AYAH */}
+      {showLoanModal && primaryLoan && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-neutral-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
+                Edit Plafon & Alokasi Modal ({primaryLoan.code})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLoanModal(false)}
+                className="text-neutral-400 hover:text-brand-plum cursor-pointer"
+              >
+                <HandDrawnIcon name="close" size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveLoanAllocations} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                  Total Plafon Pinjaman (Rp)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={loanPrincipalInput}
+                  onChange={(e) => setLoanPrincipalInput(e.target.value)}
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold text-neutral-600">Pos Alokasi Anggaran</p>
+                {loanAllocDraft.map((item, idx) => (
+                  <div key={item.key} className="grid grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={item.label}
+                      onChange={(e) =>
+                        setLoanAllocDraft((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                        )
+                      }
+                      className="col-span-7 rounded-lg border border-neutral-300 px-2.5 py-1.5"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={item.budget}
+                      onChange={(e) =>
+                        setLoanAllocDraft((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, budget: Number(e.target.value || 0) } : row
+                          )
+                        )
+                      }
+                      className="col-span-5 rounded-lg border border-neutral-300 px-2.5 py-1.5 text-right"
+                    />
+                  </div>
+                ))}
+                <p className="text-[11px] text-neutral-500 text-right">
+                  Total Pos Alokasi:{' '}
+                  <strong className="text-brand-plum">
+                    {formatIdr(loanAllocDraft.reduce((a, b) => a + Number(b.budget || 0), 0))}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Catatan</label>
+                <input
+                  type="text"
+                  value={loanNotesInput}
+                  onChange={(e) => setLoanNotesInput(e.target.value)}
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowLoanModal(false)}>
+                  Batal
+                </Button>
+                <Button type="submit" variant="cta" size="sm" isLoading={updateLoanAlloc.isPending}>
+                  Simpan Alokasi
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

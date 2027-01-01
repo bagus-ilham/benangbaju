@@ -546,3 +546,581 @@ export async function receiveProductionBatchAction(
 
   return { syncedPcs, syncedRejectPcs, hppPerPcs: avgHppPerPcs }
 }
+
+const updateFabricRollSchema = z.object({
+  id: z.string().uuid(),
+  mode: z.enum(['purchase_data', 'remaining_only']).default('purchase_data'),
+  supplier_name: z.string().min(1).optional(),
+  fabric_type: z.string().min(1).optional(),
+  color_name: z.string().min(1).optional(),
+  purchased_at: z.string().min(8).optional(),
+  purchase_unit: z.enum(['meter', 'yard', 'kg']).optional(),
+  purchase_qty: z.number().positive().optional(),
+  meters_per_kg: z.number().positive().nullable().optional(),
+  total_cost: z.number().nonnegative().optional(),
+  wallet_id: z.string().uuid().nullable().optional(),
+  loan_id: z.string().uuid().nullable().optional(),
+  remaining_meters_override: z.number().nonnegative().optional(),
+  sync_cashflow: z.boolean().default(true),
+  notes: z.string().nullable().optional(),
+})
+
+export async function updateFabricRollAction(
+  input: z.input<typeof updateFabricRollSchema>
+): Promise<{ id: string; total_meters: number; remaining_meters: number; cost_per_meter: number }> {
+  await requireAdmin()
+  const parsed = updateFabricRollSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: existing, error: fetchErr } = await db
+    .from('fabric_rolls')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (fetchErr || !existing) wrapErpDbError(fetchErr, 'Roll kain tidak ditemukan')
+
+  if (parsed.mode === 'remaining_only') {
+    if (parsed.remaining_meters_override === undefined) {
+      throw new Error('Masukkan sisa meter fisik yang baru')
+    }
+    const nextRem = Number(parsed.remaining_meters_override.toFixed(2))
+    const { error: updErr } = await db
+      .from('fabric_rolls')
+      .update({
+        remaining_meters: nextRem,
+        ...(parsed.notes !== undefined ? { notes: parsed.notes?.trim() || null } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', parsed.id)
+    if (updErr) wrapErpDbError(updErr, 'Gagal mengoreksi sisa meter kain')
+
+    return {
+      id: parsed.id,
+      total_meters: Number(existing.total_meters || 0),
+      remaining_meters: nextRem,
+      cost_per_meter: Number(existing.cost_per_meter || 0),
+    }
+  }
+
+  const { data: usages, error: uErr } = await db
+    .from('production_batch_fabrics')
+    .select('meters_used, meters_returned')
+    .eq('fabric_roll_id', parsed.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memeriksa pemakaian kain di batch produksi')
+
+  const usedMeters = Number(
+    (usages || [])
+      .reduce(
+        (acc, u) => acc + Math.max(0, Number(u.meters_used || 0) - Number(u.meters_returned || 0)),
+        0
+      )
+      .toFixed(2)
+  )
+
+  const nextUnit = parsed.purchase_unit ?? (existing.purchase_unit as 'meter' | 'yard' | 'kg')
+  const nextQty = parsed.purchase_qty ?? Number(existing.purchase_qty || 0)
+  const nextMetersPerKg =
+    nextUnit === 'kg'
+      ? parsed.meters_per_kg ?? (existing.meters_per_kg != null ? Number(existing.meters_per_kg) : 4.5)
+      : null
+  const nextTotalMeters = convertPurchaseToMeters(nextUnit, nextQty, nextMetersPerKg)
+
+  if (nextTotalMeters < usedMeters) {
+    throw new Error(
+      `Total kain baru (${nextTotalMeters}m) lebih kecil dari kain yang sudah terpakai di produksi (${usedMeters}m).`
+    )
+  }
+
+  const nextRemaining = Number(Math.max(0, nextTotalMeters - usedMeters).toFixed(2))
+  const nextTotalCost = Math.round(parsed.total_cost ?? Number(existing.total_cost || 0))
+  const nextCostPerMeter = nextTotalMeters > 0 ? Math.round(nextTotalCost / nextTotalMeters) : 0
+  const nextSupplier = parsed.supplier_name?.trim() || existing.supplier_name
+  const nextFabricType = parsed.fabric_type?.trim() || existing.fabric_type
+  const nextColor = parsed.color_name?.trim() || existing.color_name
+  const nextPurchasedAt = parsed.purchased_at || existing.purchased_at
+  const nextWalletId = parsed.wallet_id !== undefined ? parsed.wallet_id : existing.wallet_id
+  const nextLoanId = parsed.loan_id !== undefined ? parsed.loan_id : existing.loan_id
+
+  const { error: updErr } = await db
+    .from('fabric_rolls')
+    .update({
+      supplier_name: nextSupplier,
+      fabric_type: nextFabricType,
+      color_name: nextColor,
+      purchased_at: nextPurchasedAt,
+      purchase_unit: nextUnit,
+      purchase_qty: nextQty,
+      meters_per_kg: nextMetersPerKg,
+      total_meters: nextTotalMeters,
+      remaining_meters: nextRemaining,
+      total_cost: nextTotalCost,
+      cost_per_meter: nextCostPerMeter,
+      wallet_id: nextWalletId,
+      loan_id: nextLoanId,
+      notes: parsed.notes !== undefined ? parsed.notes?.trim() || null : existing.notes,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (updErr) wrapErpDbError(updErr, 'Gagal memperbarui data roll kain')
+
+  if (parsed.sync_cashflow) {
+    const { data: cfRow } = await db
+      .from('cashflow_entries')
+      .select('id, wallet_id')
+      .eq('reference_type', 'fabric_roll')
+      .eq('reference_id', parsed.id)
+      .maybeSingle()
+
+    if (cfRow) {
+      await db
+        .from('cashflow_entries')
+        .update({
+          entry_date: nextPurchasedAt,
+          wallet_id: nextWalletId || cfRow.wallet_id,
+          amount: nextTotalCost,
+          loan_id: nextLoanId || null,
+          loan_bucket: nextLoanId ? 'kain' : null,
+          description: `Beli Kain ${nextFabricType} (${nextColor}) ${nextQty} ${nextUnit} = ${nextTotalMeters}m [${existing.roll_code}]`,
+        })
+        .eq('id', cfRow.id)
+      await recalculateWalletBalances(db)
+    }
+  }
+
+  return {
+    id: parsed.id,
+    total_meters: nextTotalMeters,
+    remaining_meters: nextRemaining,
+    cost_per_meter: nextCostPerMeter,
+  }
+}
+
+export async function deleteFabricRollAction(rollId: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+
+  const { count, error: cErr } = await db
+    .from('production_batch_fabrics')
+    .select('id', { count: 'exact', head: true })
+    .eq('fabric_roll_id', rollId)
+  if (cErr) wrapErpDbError(cErr, 'Gagal memeriksa relasi roll kain')
+  if ((count || 0) > 0) {
+    throw new Error(
+      `Roll kain ini sudah dipakai di ${count} batch produksi. Hapus atau ubah batch produksi terkait terlebih dahulu.`
+    )
+  }
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'fabric_roll')
+    .eq('reference_id', rollId)
+
+  const { error: delErr } = await db.from('fabric_rolls').delete().eq('id', rollId)
+  if (delErr) wrapErpDbError(delErr, 'Gagal menghapus roll kain')
+
+  await recalculateWalletBalances(db)
+}
+
+const updateVendorSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  phone: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  default_fee_per_pcs: z.number().nonnegative(),
+  deposit_balance: z.number().nonnegative(),
+  deposit_wallet_id: z.string().uuid().nullable().optional(),
+  loan_id: z.string().uuid().nullable().optional(),
+  record_deposit_diff_cashflow: z.boolean().default(false),
+  is_active: z.boolean().optional(),
+  notes: z.string().nullable().optional(),
+})
+
+export async function updateTailorVendorAction(
+  input: z.input<typeof updateVendorSchema>
+): Promise<{ id: string }> {
+  const { user } = await requireAdmin()
+  const parsed = updateVendorSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: existing, error: fErr } = await db
+    .from('tailor_vendors')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (fErr || !existing) wrapErpDbError(fErr, 'Vendor makloon tidak ditemukan')
+
+  const nextDeposit = Math.round(parsed.deposit_balance)
+  const depositDiff = nextDeposit - Number(existing.deposit_balance || 0)
+
+  const { error: updErr } = await db
+    .from('tailor_vendors')
+    .update({
+      name: parsed.name.trim(),
+      phone: parsed.phone?.trim() || null,
+      address: parsed.address?.trim() || null,
+      default_fee_per_pcs: Math.round(parsed.default_fee_per_pcs),
+      deposit_balance: nextDeposit,
+      ...(parsed.is_active !== undefined ? { is_active: parsed.is_active } : {}),
+      notes: parsed.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (updErr) wrapErpDbError(updErr, 'Gagal memperbarui vendor makloon')
+
+  if (parsed.record_deposit_diff_cashflow && parsed.deposit_wallet_id && depositDiff !== 0) {
+    await db.from('cashflow_entries').insert({
+      entry_date: getTodayWib(),
+      entry_type: depositDiff > 0 ? 'out' : 'in',
+      wallet_id: parsed.deposit_wallet_id,
+      category: 'Deposit Makloon',
+      amount: Math.abs(depositDiff),
+      loan_id: parsed.loan_id || null,
+      loan_bucket: depositDiff > 0 && parsed.loan_id ? 'deposit_makloon' : null,
+      reference_type: 'tailor_vendor',
+      reference_id: parsed.id,
+      description:
+        depositDiff > 0
+          ? `Tambah Deposit Makloon: ${parsed.name.trim()}`
+          : `Pengembalian Sebagian Deposit Makloon: ${parsed.name.trim()}`,
+      created_by: user.id,
+    })
+    await recalculateWalletBalances(db)
+  }
+
+  return { id: parsed.id }
+}
+
+export async function deleteTailorVendorAction(
+  vendorId: string
+): Promise<{ archived: boolean }> {
+  await requireAdmin()
+  const db = getErpDb()
+
+  const { count, error: cErr } = await db
+    .from('production_batches')
+    .select('id', { count: 'exact', head: true })
+    .eq('vendor_id', vendorId)
+  if (cErr) wrapErpDbError(cErr, 'Gagal memeriksa relasi vendor')
+
+  if ((count || 0) > 0) {
+    const { error: aErr } = await db
+      .from('tailor_vendors')
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .eq('id', vendorId)
+    if (aErr) wrapErpDbError(aErr, 'Gagal menonaktifkan vendor')
+    return { archived: true }
+  }
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'tailor_vendor')
+    .eq('reference_id', vendorId)
+
+  const { error: dErr } = await db.from('tailor_vendors').delete().eq('id', vendorId)
+  if (dErr) wrapErpDbError(dErr, 'Gagal menghapus vendor')
+
+  await recalculateWalletBalances(db)
+  return { archived: false }
+}
+
+const updateBatchSchema = z.object({
+  id: z.string().uuid(),
+  vendor_id: z.string().uuid(),
+  sent_at: z.string().min(8),
+  expected_done_at: z.string().nullable().optional(),
+  loan_id: z.string().uuid().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  fabrics: z
+    .array(
+      z.object({
+        fabric_roll_id: z.string().uuid(),
+        meters_used: z.number().positive(),
+      })
+    )
+    .min(1)
+    .optional(),
+  items: z
+    .array(
+      z.object({
+        id: z.string().uuid().optional(),
+        variant_id: z.string().uuid(),
+        consumption_m_per_pcs: z.number().positive(),
+        qty_target: z.number().int().positive(),
+        unit_tailoring_fee: z.number().nonnegative(),
+      })
+    )
+    .min(1)
+    .optional(),
+})
+
+export async function updateProductionBatchAction(
+  input: z.infer<typeof updateBatchSchema>
+): Promise<{ id: string }> {
+  await requireAdmin()
+  const parsed = updateBatchSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: batch, error: bErr } = await db
+    .from('production_batches')
+    .select('*')
+    .eq('id', parsed.id)
+    .single()
+  if (bErr || !batch) wrapErpDbError(bErr, 'Batch produksi tidak ditemukan')
+
+  let nextTotalMeters = Number(batch.total_fabric_meters || 0)
+  let nextTotalFabricCost = Number(batch.total_fabric_cost || 0)
+
+  if (parsed.fabrics) {
+    const { data: oldFabrics } = await db
+      .from('production_batch_fabrics')
+      .select('fabric_roll_id, meters_used')
+      .eq('batch_id', parsed.id)
+
+    const oldUsageMap = new Map<string, number>()
+    for (const f of oldFabrics || []) {
+      oldUsageMap.set(
+        f.fabric_roll_id,
+        (oldUsageMap.get(f.fabric_roll_id) || 0) + Number(f.meters_used || 0)
+      )
+    }
+
+    const newUsageMap = new Map<string, number>()
+    for (const f of parsed.fabrics) {
+      newUsageMap.set(f.fabric_roll_id, (newUsageMap.get(f.fabric_roll_id) || 0) + f.meters_used)
+    }
+
+    const allRollIds = Array.from(new Set([...oldUsageMap.keys(), ...newUsageMap.keys()]))
+    const { data: rolls, error: rErr } = await db
+      .from('fabric_rolls')
+      .select('id, remaining_meters, cost_per_meter, roll_code')
+      .in('id', allRollIds)
+    if (rErr) wrapErpDbError(rErr, 'Gagal memverifikasi stok kain')
+
+    const rollMap = new Map((rolls || []).map((r) => [r.id, r]))
+
+    for (const rollId of allRollIds) {
+      const roll = rollMap.get(rollId)
+      if (!roll) throw new Error('Roll kain tidak ditemukan')
+      const oldU = oldUsageMap.get(rollId) || 0
+      const newU = newUsageMap.get(rollId) || 0
+      const available = Number(roll.remaining_meters || 0) + oldU
+      if (newU > available + 0.001) {
+        throw new Error(
+          `Sisa kain ${roll.roll_code} tersedia ${available.toFixed(2)}m (kurang dari ${newU}m)`
+        )
+      }
+    }
+
+    for (const rollId of allRollIds) {
+      const roll = rollMap.get(rollId)!
+      const oldU = oldUsageMap.get(rollId) || 0
+      const newU = newUsageMap.get(rollId) || 0
+      if (Math.abs(newU - oldU) > 0.0001) {
+        const nextRem = Math.max(
+          0,
+          Number((Number(roll.remaining_meters || 0) + oldU - newU).toFixed(2))
+        )
+        await db
+          .from('fabric_rolls')
+          .update({ remaining_meters: nextRem, updated_at: new Date().toISOString() })
+          .eq('id', rollId)
+      }
+    }
+
+    nextTotalMeters = 0
+    nextTotalFabricCost = 0
+    const newRows = parsed.fabrics.map((f) => {
+      const roll = rollMap.get(f.fabric_roll_id)!
+      const costAllocated = Math.round(f.meters_used * Number(roll.cost_per_meter || 0))
+      nextTotalMeters += f.meters_used
+      nextTotalFabricCost += costAllocated
+      return {
+        batch_id: parsed.id,
+        fabric_roll_id: f.fabric_roll_id,
+        meters_used: f.meters_used,
+        cost_allocated: costAllocated,
+      }
+    })
+
+    await db.from('production_batch_fabrics').delete().eq('batch_id', parsed.id)
+    await db.from('production_batch_fabrics').insert(newRows)
+  }
+
+  let nextTailoringFeeTotal = Number(batch.tailoring_fee_total || 0)
+
+  if (parsed.items) {
+    const { data: existingItems } = await db
+      .from('production_batch_items')
+      .select('id, qty_synced_to_stock, qty_reject_synced_to_stock')
+      .eq('batch_id', parsed.id)
+
+    const existingMap = new Map((existingItems || []).map((it) => [it.id, it]))
+    const keptIds = new Set(parsed.items.map((it) => it.id).filter(Boolean) as string[])
+
+    for (const ex of existingItems || []) {
+      if (!keptIds.has(ex.id)) {
+        if (Number(ex.qty_synced_to_stock || 0) > 0 || Number(ex.qty_reject_synced_to_stock || 0) > 0) {
+          throw new Error(
+            'Item varian yang sudah disinkronkan ke stok tidak dapat dihapus. Batalkan/hapus batch jika ingin mengulang.'
+          )
+        }
+        await db.from('production_batch_items').delete().eq('id', ex.id)
+      }
+    }
+
+    for (const it of parsed.items) {
+      if (it.id && existingMap.has(it.id)) {
+        await db
+          .from('production_batch_items')
+          .update({
+            variant_id: it.variant_id,
+            consumption_m_per_pcs: it.consumption_m_per_pcs,
+            qty_target: it.qty_target,
+            unit_tailoring_fee: Math.round(it.unit_tailoring_fee),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', it.id)
+      } else {
+        await db.from('production_batch_items').insert({
+          batch_id: parsed.id,
+          variant_id: it.variant_id,
+          consumption_m_per_pcs: it.consumption_m_per_pcs,
+          qty_target: it.qty_target,
+          unit_tailoring_fee: Math.round(it.unit_tailoring_fee),
+        })
+      }
+    }
+
+    if (!batch.is_paid && batch.status !== 'completed') {
+      nextTailoringFeeTotal = parsed.items.reduce(
+        (acc, it) => acc + Math.round(it.qty_target * it.unit_tailoring_fee),
+        0
+      )
+    }
+  }
+
+  const { error: updErr } = await db
+    .from('production_batches')
+    .update({
+      vendor_id: parsed.vendor_id,
+      sent_at: parsed.sent_at,
+      expected_done_at: parsed.expected_done_at || null,
+      loan_id: parsed.loan_id || null,
+      notes: parsed.notes?.trim() || null,
+      total_fabric_meters: Number(nextTotalMeters.toFixed(2)),
+      total_fabric_cost: nextTotalFabricCost,
+      tailoring_fee_total: nextTailoringFeeTotal,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', parsed.id)
+  if (updErr) wrapErpDbError(updErr, 'Gagal memperbarui batch produksi')
+
+  return { id: parsed.id }
+}
+
+export async function deleteProductionBatchAction(batchId: string): Promise<void> {
+  const { user } = await requireAdmin()
+  const db = getErpDb()
+
+  const { data: batch, error: bErr } = await db
+    .from('production_batches')
+    .select('id, batch_code')
+    .eq('id', batchId)
+    .single()
+  if (bErr || !batch) wrapErpDbError(bErr, 'Batch produksi tidak ditemukan')
+
+  const [{ data: bFabrics }, { data: bItems }] = await Promise.all([
+    db.from('production_batch_fabrics').select('fabric_roll_id, meters_used').eq('batch_id', batchId),
+    db
+      .from('production_batch_items')
+      .select('variant_id, qty_synced_to_stock, qty_reject_synced_to_stock')
+      .eq('batch_id', batchId),
+  ])
+
+  for (const bf of bFabrics || []) {
+    const used = Number(bf.meters_used || 0)
+    if (used > 0) {
+      const { data: roll } = await db
+        .from('fabric_rolls')
+        .select('remaining_meters')
+        .eq('id', bf.fabric_roll_id)
+        .maybeSingle()
+      if (roll) {
+        const nextRem = Number((Number(roll.remaining_meters || 0) + used).toFixed(2))
+        await db
+          .from('fabric_rolls')
+          .update({ remaining_meters: nextRem, updated_at: new Date().toISOString() })
+          .eq('id', bf.fabric_roll_id)
+      }
+    }
+  }
+
+  let anyGradeAReversed = false
+  for (const bi of bItems || []) {
+    const revGood = Number(bi.qty_synced_to_stock || 0)
+    const revReject = Number(bi.qty_reject_synced_to_stock || 0)
+    if (revGood > 0 || revReject > 0) {
+      const { data: vRow } = await db
+        .from('product_variants')
+        .select('stock, stock_reject')
+        .eq('id', bi.variant_id)
+        .maybeSingle()
+      if (vRow) {
+        const qtyBefore = Number(vRow.stock || 0)
+        const qtyAfter = Math.max(0, qtyBefore - revGood)
+        const rejBefore = Number(vRow.stock_reject || 0)
+        const rejAfter = Math.max(0, rejBefore - revReject)
+        await db
+          .from('product_variants')
+          .update({
+            ...(revGood > 0 ? { stock: qtyAfter } : {}),
+            ...(revReject > 0 ? { stock_reject: rejAfter } : {}),
+          })
+          .eq('id', bi.variant_id)
+
+        if (revGood > 0) {
+          anyGradeAReversed = true
+          await db.from('stock_mutations').insert({
+            variant_id: bi.variant_id,
+            type: 'adjustment',
+            qty: -revGood,
+            qty_before: qtyBefore,
+            qty_after: qtyAfter,
+            note: `Batal/Hapus Batch Produksi ${batch.batch_code} (-${revGood} pcs Grade A)`,
+            created_by: user.id,
+          })
+        }
+        if (revReject > 0) {
+          await db.from('stock_mutations').insert({
+            variant_id: bi.variant_id,
+            type: 'adjustment',
+            qty: -revReject,
+            qty_before: rejBefore,
+            qty_after: rejAfter,
+            note: `Batal/Hapus Batch Produksi ${batch.batch_code} (-${revReject} pcs Reject Grade B)`,
+            created_by: user.id,
+          })
+        }
+      }
+    }
+  }
+
+  if (anyGradeAReversed) {
+    revalidateStorefrontStockCache()
+  }
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'production_batch')
+    .eq('reference_id', batchId)
+
+  await db.from('production_batch_fabrics').delete().eq('batch_id', batchId)
+  await db.from('production_batch_items').delete().eq('batch_id', batchId)
+  const { error: delErr } = await db.from('production_batches').delete().eq('id', batchId)
+  if (delErr) wrapErpDbError(delErr, 'Gagal menghapus batch produksi')
+
+  await recalculateWalletBalances(db)
+}

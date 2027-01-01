@@ -1,12 +1,26 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   useAdminReviews,
   useAdminUpdateReviewStatus,
   useAdminReplyToReview,
 } from '@/app/admin/hooks/useAdmin'
-import { Button, Modal, AdminPageHeader, Textarea, HandDrawnIcon, ReviewStatusBadge } from '@/shared/components'
+import {
+  useAdminDeleteReview,
+  useAdminDeleteReviewReply,
+} from '@/modules/reviews/hooks/useAdminReviews'
+import {
+  Button,
+  Modal,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  Textarea,
+  HandDrawnIcon,
+  ReviewStatusBadge,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import { cn, formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/modules/users/stores/authStore'
 import toast from 'react-hot-toast'
@@ -16,11 +30,52 @@ import { getProxiedImageUrl } from '@/lib/getImageUrl'
 
 export default function AdminReviewsPage(): React.JSX.Element {
   const { data: reviewsRes, isLoading, isError, refetch } = useAdminReviews()
-  const reviews = reviewsRes?.data || []
+  const reviews = useMemo(() => reviewsRes?.data || [], [reviewsRes])
   const { user } = useAuthStore()
 
   const updateStatusMutation = useAdminUpdateReviewStatus()
   const replyMutation = useAdminReplyToReview()
+  const deleteReplyMutation = useAdminDeleteReviewReply()
+  const deleteReviewMutation = useAdminDeleteReview()
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'hidden'>('all')
+
+  const filteredReviews = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return reviews.filter((rev) => {
+      if (statusFilter !== 'all' && rev.status !== statusFilter) return false
+      if (q) {
+        const hay = `${rev.products?.name || ''} ${rev.profiles?.name || ''} ${rev.title || ''} ${rev.body || ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [reviews, searchQuery, statusFilter])
+
+  const pagination = useClientPagination(filteredReviews, { initialPageSize: 15 })
+
+  const handleDeleteReply = async (replyId: string) => {
+    if (!confirm('Hapus balasan admin pada ulasan ini?')) return
+    try {
+      await deleteReplyMutation.mutateAsync(replyId)
+      toast.success('Balasan admin dihapus')
+      refetch()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus balasan')
+    }
+  }
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (!confirm('Hapus permanen ulasan ini beserta balasan & lampirannya?')) return
+    try {
+      await deleteReviewMutation.mutateAsync(reviewId)
+      toast.success('Ulasan berhasil dihapus')
+      refetch()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus ulasan')
+    }
+  }
 
   // Reply Modal Control
   const [selectedReview, setSelectedReview] = useState<AdminReviewListItem | null>(null)
@@ -75,6 +130,33 @@ export default function AdminReviewsPage(): React.JSX.Element {
         subtitle="Moderasi ulasan produk dan berikan balasan ke pelanggan."
       />
 
+      {/* Search & Status Filter */}
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari produk, nama pengulas, isi ulasan..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected' | 'hidden')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status ({reviews.length})</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="hidden">Hidden</option>
+        </select>
+      </div>
+
       {/* Main Table */}
       <div className="border border-neutral-200 bg-brand-cream rounded-2xl overflow-hidden">
         {isLoading ? (
@@ -96,9 +178,9 @@ export default function AdminReviewsPage(): React.JSX.Element {
               Coba Lagi
             </Button>
           </div>
-        ) : reviews.length === 0 ? (
+        ) : filteredReviews.length === 0 ? (
           <div className="py-24 text-center text-neutral-400 italic text-xs">
-            Belum ada ulasan produk masuk.
+            Tidak ada ulasan yang cocok dengan filter.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -113,7 +195,7 @@ export default function AdminReviewsPage(): React.JSX.Element {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100 text-neutral-700 font-medium">
-                {reviews.map((rev: AdminReviewListItem) => (
+                {pagination.paginatedItems.map((rev: AdminReviewListItem) => (
                   <tr key={rev.id} className="hover:bg-neutral-50/20 transition duration-150">
                     <td className="py-4 px-5">
                       <span className="font-semibold text-neutral-900 text-sm block">
@@ -163,13 +245,23 @@ export default function AdminReviewsPage(): React.JSX.Element {
                       )}
 
                       {rev.review_replies?.length > 0 && (
-                        <div className="bg-neutral-55 bg-neutral-100/60 p-2 border-l-2 border-neutral-900 mt-2 font-normal text-[11px]">
-                          <span className="font-bold text-neutral-800 text-[10px] uppercase block">
-                            Balasan Admin:
-                          </span>
-                          <span className="italic block mt-0.5 text-neutral-600">
-                            {rev.review_replies[0].body}
-                          </span>
+                        <div className="bg-neutral-100/60 p-2 border-l-2 border-neutral-900 mt-2 font-normal text-[11px] flex items-start justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-neutral-800 text-[10px] uppercase block">
+                              Balasan Admin:
+                            </span>
+                            <span className="italic block mt-0.5 text-neutral-600">
+                              {rev.review_replies[0].body}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReply(rev.review_replies[0].id)}
+                            className="text-neutral-400 hover:text-red-600 p-0.5 shrink-0 cursor-pointer"
+                            title="Hapus balasan admin"
+                          >
+                            <HandDrawnIcon name="trash" size={12} />
+                          </button>
                         </div>
                       )}
                     </td>
@@ -231,9 +323,17 @@ export default function AdminReviewsPage(): React.JSX.Element {
                       <Button
                         onClick={() => handleOpenReplyModal(rev)}
                         variant="outline"
-                        className="text-[10px] py-1.5 px-2.5 font-bold uppercase border-neutral-800 text-neutral-800 hover:bg-neutral-50 flex items-center"
+                        className="text-[10px] py-1.5 px-2.5 font-bold uppercase border-neutral-800 text-neutral-800 hover:bg-neutral-50 inline-flex items-center"
                       >
                         <HandDrawnIcon name="message" className="h-3 w-3 mr-1" /> Balas
+                      </Button>
+                      <Button
+                        onClick={() => handleDeleteReview(rev.id)}
+                        variant="outline"
+                        className="p-1.5 border-red-100 text-red-400 hover:text-red-600 hover:bg-red-50"
+                        title="Hapus ulasan permanen"
+                      >
+                        <HandDrawnIcon name="trash" className="h-3.5 w-3.5" />
                       </Button>
                     </td>
                   </tr>
@@ -243,6 +343,14 @@ export default function AdminReviewsPage(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
 
       {/* Reply Modal */}
       {selectedReview && (

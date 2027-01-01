@@ -2,20 +2,35 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   getFinanceOverviewAction,
   createCashflowEntryAction,
+  updateCashflowEntryAction,
   deleteCashflowEntryAction,
   updateWalletInitialBalanceAction,
+  updateInvestorLoanAllocationsAction,
   getProductionOverviewAction,
   createFabricRollAction,
+  updateFabricRollAction,
+  deleteFabricRollAction,
   createTailorVendorAction,
+  updateTailorVendorAction,
+  deleteTailorVendorAction,
   createProductionBatchAction,
+  updateProductionBatchAction,
+  deleteProductionBatchAction,
   receiveProductionBatchAction,
   getStockOpnameDataAction,
   finalizeStockOpnameAction,
   transferStockBucketAction,
+  getStockOpnameItemsAction,
+  updateStockOpnameAction,
+  deleteStockOpnameAction,
   getOfflineOverviewAction,
   createOfflineEventAction,
+  updateOfflineEventAction,
+  deleteOfflineEventAction,
   returnEventDepositAction,
   createOfflineSaleAction,
+  updateOfflineSaleAction,
+  deleteOfflineSaleAction,
 } from './actions'
 
 export function useFinanceOverview() {
@@ -168,6 +183,160 @@ export function useCreateOfflineSale() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: createOfflineSaleAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useUpdateCashflowEntry() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateCashflowEntryAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useUpdateInvestorLoanAllocations() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateInvestorLoanAllocationsAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useUpdateFabricRoll() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateFabricRollAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useDeleteFabricRoll() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteFabricRollAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useUpdateTailorVendor() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateTailorVendorAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useDeleteTailorVendor() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteTailorVendorAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useUpdateProductionBatch() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateProductionBatchAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useDeleteProductionBatch() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteProductionBatchAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useStockOpnameItems(opnameId: string | null) {
+  return useQuery({
+    queryKey: ['admin', 'erp', 'stock-opname-items', opnameId],
+    queryFn: () => (opnameId ? getStockOpnameItemsAction(opnameId) : Promise.resolve([])),
+    enabled: Boolean(opnameId),
+  })
+}
+
+export function useUpdateStockOpname() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateStockOpnameAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'stock-opname'] })
+    },
+  })
+}
+
+export function useDeleteStockOpname() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteStockOpnameAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp', 'stock-opname'] })
+    },
+  })
+}
+
+export function useUpdateOfflineEvent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateOfflineEventAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useDeleteOfflineEvent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteOfflineEventAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useUpdateOfflineSale() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: updateOfflineSaleAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useDeleteOfflineSale() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteOfflineSaleAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })

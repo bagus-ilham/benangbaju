@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { Database } from '@/shared/types/database'
 import {
   useAdminBanners,
@@ -8,7 +8,14 @@ import {
   useAdminUpdateBanner,
   useAdminDeleteBanner,
 } from '@/app/admin/hooks/useAdmin'
-import { Button, AdminPageHeader, HandDrawnIcon } from '@/shared/components'
+import {
+  Button,
+  AdminPageHeader,
+  AdminSearchInput,
+  Pagination,
+  HandDrawnIcon,
+} from '@/shared/components'
+import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import toast from 'react-hot-toast'
 import { createBrowserClient } from '@/lib/supabase/client'
 import { formatLocalISO } from '@/lib/utils/format'
@@ -23,7 +30,31 @@ type BannerRow = Database['public']['Tables']['banners']['Row']
 
 export default function AdminBannersPage(): React.JSX.Element {
   const { data: bannersRes, isLoading, isError, refetch } = useAdminBanners()
-  const banners = bannersRes?.data || []
+  const banners = useMemo(() => bannersRes?.data || [], [bannersRes])
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [positionFilter, setPositionFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
+
+  const positions = useMemo(
+    () => Array.from(new Set(banners.map((b) => b.position).filter(Boolean))),
+    [banners]
+  )
+
+  const filteredBanners = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return banners.filter((b) => {
+      if (positionFilter !== 'all' && b.position !== positionFilter) return false
+      if (statusFilter === 'active' && !b.is_active) return false
+      if (statusFilter === 'inactive' && b.is_active) return false
+      if (q && !`${b.title || ''} ${b.subtitle || ''} ${b.position || ''}`.toLowerCase().includes(q)) {
+        return false
+      }
+      return true
+    })
+  }, [banners, searchQuery, positionFilter, statusFilter])
+
+  const pagination = useClientPagination(filteredBanners, { initialPageSize: 15 })
 
   const createMutation = useAdminCreateBanner()
   const updateMutation = useAdminUpdateBanner()
@@ -209,9 +240,48 @@ export default function AdminBannersPage(): React.JSX.Element {
         </Button>
       </AdminPageHeader>
 
+      <div className="border border-neutral-200 bg-brand-cream p-4 rounded-2xl flex flex-wrap items-center gap-3">
+        <AdminSearchInput
+          value={searchQuery}
+          onChange={(val) => {
+            setSearchQuery(val)
+            pagination.setPage(1)
+          }}
+          placeholder="Cari judul atau subjudul banner..."
+          containerClassName="flex-1 min-w-[200px] max-w-md"
+        />
+        <select
+          value={positionFilter}
+          onChange={(e) => {
+            setPositionFilter(e.target.value)
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Posisi</option>
+          {positions.map((pos) => (
+            <option key={pos} value={pos}>
+              {pos}
+            </option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')
+            pagination.setPage(1)
+          }}
+          className="rounded-xl border border-neutral-300 px-3 py-2 text-xs bg-white"
+        >
+          <option value="all">Semua Status</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </div>
+
       <div className="border border-neutral-200 bg-brand-cream rounded-2xl overflow-hidden">
         <BannerListTable
-          banners={banners}
+          banners={pagination.paginatedItems}
           isLoading={isLoading}
           isError={isError}
           onRefetch={refetch}
@@ -222,6 +292,14 @@ export default function AdminBannersPage(): React.JSX.Element {
           onDelete={handleDelete}
         />
       </div>
+
+      <Pagination
+        currentPage={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={pagination.setPage}
+        totalItems={pagination.totalItems}
+        itemsPerPage={pagination.pageSize}
+      />
 
       <BannerFormModal
         isOpen={isOpen}
