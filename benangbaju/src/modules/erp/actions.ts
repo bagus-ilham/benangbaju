@@ -39,4 +39,5 @@ export {
   createOfflineSaleAction,
   updateOfflineSaleAction,
   deleteOfflineSaleAction,
+  importMarketplaceSalesBatchAction,
 } from './offline-actions'

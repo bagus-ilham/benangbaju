@@ -7,10 +7,11 @@ import { HandDrawnIcon } from '@/shared/components/HandDrawnIcon'
 import { useOfflineOverview } from '@/modules/erp/hooks'
 import { usePnlDashboard } from '@/modules/erp/pnl-hooks'
 import { SalesTab } from './components/SalesTab'
+import { ImportExcelTab } from './components/ImportExcelTab'
 import { EventsTab } from './components/EventsTab'
 import { ReturnsTab } from './components/ReturnsTab'
 
-type OfflineTab = 'sales' | 'events' | 'returns'
+type OfflineTab = 'sales' | 'import_excel' | 'events' | 'returns'
 
 export default function PenjualanOfflinePage(): React.JSX.Element {
   const { data, isLoading, error, refetch } = useOfflineOverview()
@@ -70,10 +71,11 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
         {(
           [
             { id: 'sales', label: '1. Catat Penjualan / Potong Stok' },
-            { id: 'events', label: `2. Event & Bazar (${events.length})` },
+            { id: 'import_excel', label: '2. Import Excel Shopee / TikTok' },
+            { id: 'events', label: `3. Event & Bazar (${events.length})` },
             {
               id: 'returns',
-              label: `3. Retur Shopee/TikTok & Barang Sampah (${pnlQuery.data?.returnLogs.length ?? 0})`,
+              label: `4. Retur Shopee/TikTok & Barang Sampah (${pnlQuery.data?.returnLogs.length ?? 0})`,
             },
           ] as const
         ).map((tab) => (
@@ -99,6 +101,17 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
           variants={variants}
           wallets={wallets}
           defaultWalletId={defaultWalletId}
+        />
+      )}
+
+      {activeTab === 'import_excel' && (
+        <ImportExcelTab
+          variants={variants}
+          sales={sales}
+          onImported={() => {
+            refetch()
+            setActiveTab('sales')
+          }}
         />
       )}
 

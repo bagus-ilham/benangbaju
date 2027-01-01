@@ -770,3 +770,159 @@ export async function deleteOfflineEventAction(eventId: string): Promise<void> {
 
   await recalculateWalletBalances(db)
 }
+
+const importMarketplaceBatchSchema = z.object({
+  sale_date: z.string().min(8),
+  channel: z.enum(['shopee_manual', 'tiktok_manual']),
+  file_name: z.string().min(1),
+  order_ids: z.array(z.string()).default([]),
+  notes: z.string().nullable().optional(),
+  items: z
+    .array(
+      z.object({
+        variant_id: z.string().uuid(),
+        sku: z.string(),
+        product_name: z.string(),
+        variant_name: z.string(),
+        qty: z.number().int().positive(),
+        unit_price: z.number().nonnegative(),
+        unit_hpp: z.number().nonnegative(),
+      })
+    )
+    .min(1, 'Pilih minimal 1 varian untuk dipotong stoknya'),
+})
+
+export async function importMarketplaceSalesBatchAction(
+  input: z.input<typeof importMarketplaceBatchSchema>
+): Promise<{ id: string; sale_code: string; total_pcs: number; variant_count: number }> {
+  const { user } = await requireAdmin()
+  const parsed = importMarketplaceBatchSchema.parse(input)
+  const db = getErpDb()
+
+  // Merge duplicate variant_ids into one clean line per variant
+  const mergedMap = new Map<
+    string,
+    {
+      variant_id: string
+      sku: string
+      product_name: string
+      variant_name: string
+      qty: number
+      total_price: number
+      unit_hpp: number
+    }
+  >()
+
+  for (const it of parsed.items) {
+    const existing = mergedMap.get(it.variant_id)
+    if (existing) {
+      existing.qty += it.qty
+      existing.total_price += it.qty * it.unit_price
+    } else {
+      mergedMap.set(it.variant_id, {
+        variant_id: it.variant_id,
+        sku: it.sku,
+        product_name: it.product_name,
+        variant_name: it.variant_name,
+        qty: it.qty,
+        total_price: it.qty * it.unit_price,
+        unit_hpp: it.unit_hpp,
+      })
+    }
+  }
+
+  const mergedItems = Array.from(mergedMap.values()).map((m) => ({
+    variant_id: m.variant_id,
+    sku: m.sku,
+    product_name: m.product_name,
+    variant_name: m.variant_name,
+    qty: m.qty,
+    unit_price: m.qty > 0 ? Math.round(m.total_price / m.qty) : 0,
+    unit_hpp: Math.round(m.unit_hpp),
+    subtotal: Math.round(m.total_price),
+  }))
+
+  const grossAmount = mergedItems.reduce((a, i) => a + i.subtotal, 0)
+  const totalHpp = mergedItems.reduce((a, i) => a + i.qty * i.unit_hpp, 0)
+  const totalPcs = mergedItems.reduce((a, i) => a + i.qty, 0)
+
+  const prefix = parsed.channel === 'shopee_manual' ? 'SHP-IMP' : 'TTK-IMP'
+  const saleCode = generateCode(prefix)
+  const orderIdsTag =
+    parsed.order_ids.length > 0 ? ` [ORDER_IDS:${parsed.order_ids.join(',')}]` : ''
+  const combinedNotes = `${parsed.notes?.trim() ? `${parsed.notes.trim()} • ` : ''}Import Excel: ${parsed.file_name} (${parsed.order_ids.length || mergedItems.length} pesanan, ${totalPcs} pcs)${orderIdsTag}`
+
+  const { data: sale, error: sErr } = await db
+    .from('offline_sales')
+    .insert({
+      sale_code: saleCode,
+      sale_date: parsed.sale_date,
+      channel: parsed.channel,
+      stock_bucket: 'grade_a',
+      record_cashflow: false,
+      event_id: null,
+      wallet_id: null,
+      customer_name: `Import Excel (${parsed.order_ids.length || totalPcs} order)`,
+      gross_amount: grossAmount,
+      discount_amount: 0,
+      sharing_fee_pct: 0,
+      sharing_fee_amount: 0,
+      qris_fee_pct: 0,
+      qris_fee_amount: 0,
+      net_amount: grossAmount,
+      total_hpp: totalHpp,
+      notes: combinedNotes,
+      created_by: user.id,
+    })
+    .select('id, sale_code')
+    .single()
+  if (sErr) wrapErpDbError(sErr, 'Gagal menyimpan batch import penjualan marketplace')
+
+  const { error: iErr } = await db.from('offline_sale_items').insert(
+    mergedItems.map((it) => ({
+      sale_id: sale.id,
+      variant_id: it.variant_id,
+      sku: it.sku,
+      product_name: it.product_name,
+      variant_name: it.variant_name,
+      qty: it.qty,
+      unit_price: it.unit_price,
+      unit_hpp: it.unit_hpp,
+      subtotal: it.subtotal,
+    }))
+  )
+  if (iErr) wrapErpDbError(iErr, 'Gagal menyimpan rincian item import')
+
+  for (const it of mergedItems) {
+    const { data: vRow } = await db
+      .from('product_variants')
+      .select('stock')
+      .eq('id', it.variant_id)
+      .maybeSingle()
+    if (!vRow) continue
+    const qtyBefore = Number(vRow.stock || 0)
+    const qtyAfter = Math.max(0, qtyBefore - it.qty)
+    await db
+      .from('product_variants')
+      .update({ stock: qtyAfter })
+      .eq('id', it.variant_id)
+    await db.from('stock_mutations').insert({
+      variant_id: it.variant_id,
+      type: 'out',
+      qty: -it.qty,
+      qty_before: qtyBefore,
+      qty_after: qtyAfter,
+      note: `Import Excel ${parsed.channel === 'shopee_manual' ? 'SHOPEE' : 'TIKTOK'} ${saleCode} (${parsed.file_name})`,
+      created_by: user.id,
+    })
+  }
+
+  revalidateStorefrontStockCache()
+
+  return {
+    id: sale.id,
+    sale_code: sale.sale_code,
+    total_pcs: totalPcs,
+    variant_count: mergedItems.length,
+  }
+}

@@ -31,6 +31,7 @@ import {
   createOfflineSaleAction,
   updateOfflineSaleAction,
   deleteOfflineSaleAction,
+  importMarketplaceSalesBatchAction,
 } from './actions'
 
 export function useFinanceOverview() {
@@ -337,6 +338,18 @@ export function useDeleteOfflineSale() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: deleteOfflineSaleAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] })
+    },
+  })
+}
+
+export function useImportMarketplaceSalesBatch() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: importMarketplaceSalesBatchAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
       qc.invalidateQueries({ queryKey: ['admin', 'variants'] })
