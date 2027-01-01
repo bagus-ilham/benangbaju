@@ -38,6 +38,7 @@ export function FabricTab({
   const deleteFabric = useDeleteFabricRoll()
 
   // Create form state
+  const [inputMode, setInputMode] = useState<'new_purchase' | 'existing_stock'>('new_purchase')
   const [supplierName, setSupplierName] = useState('')
   const [fabricType, setFabricType] = useState('')
   const [colorName, setColorName] = useState('')
@@ -166,6 +167,27 @@ export function FabricTab({
     }
   }
 
+  const handleMarkEmpty = async (roll: FabricRoll) => {
+    if (
+      !window.confirm(
+        `Tandai roll ${roll.roll_code} (${roll.fabric_type} - ${roll.color_name}) sebagai HABIS (0 meter)? Tidak akan mengubah Mutasi Kas.`
+      )
+    ) {
+      return
+    }
+    try {
+      await updateFabric.mutateAsync({
+        id: roll.id,
+        mode: 'remaining_only',
+        remaining_meters_override: 0,
+        notes: roll.notes || 'Ditandai habis (0m)',
+      })
+      toast.success(`Roll ${roll.roll_code} ditandai HABIS (0 m)`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengubah sisa meter')
+    }
+  }
+
   const handleDeleteRoll = async (roll: FabricRoll) => {
     if (
       !window.confirm(
@@ -220,12 +242,51 @@ export function FabricTab({
       <section className="lg:col-span-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-4">
         <div>
           <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
-            Beli Kain (Satuan Campuran)
+            {inputMode === 'new_purchase' ? 'Beli Kain Baru (Satuan Campuran)' : 'Input Stok Kain Lama (Sudah Ada)'}
           </h3>
           <p className="text-xs text-neutral-500">
             Mendukung Meter, Yard (otomatis × 0,9144), dan Kg (konversi ke meter sesuai jenis kain).
           </p>
         </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setInputMode('new_purchase')
+              setFabricRecordCf(true)
+              setFabricLinkLoan(true)
+            }}
+            className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              inputMode === 'new_purchase'
+                ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-2xs'
+                : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-brand-cream/60'
+            }`}
+          >
+            Beli Kain Baru
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setInputMode('existing_stock')
+              setFabricRecordCf(false)
+              setFabricLinkLoan(false)
+            }}
+            className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              inputMode === 'existing_stock'
+                ? 'bg-brand-gold text-brand-plum border-brand-gold-stroke shadow-2xs'
+                : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-brand-cream/60'
+            }`}
+          >
+            Stok Kain Lama (Saldo Awal)
+          </button>
+        </div>
+
+        {inputMode === 'existing_stock' && (
+          <div className="rounded-xl bg-brand-blue-soft/60 border border-brand-blue-stroke p-2.5 text-[11px] text-brand-plum">
+            Mode <strong>Stok Kain Lama</strong> tidak memotong saldo dompet maupun Modal Ayah — cocok untuk memasukkan kain yang sudah ada di gudang.
+          </div>
+        )}
         <form onSubmit={handleCreateFabric} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -300,14 +361,16 @@ export function FabricTab({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Total Harga (Rp)</label>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                {inputMode === 'existing_stock' ? 'Est. Nilai Harga (Opsional)' : 'Total Harga (Rp)'}
+              </label>
               <input
                 type="number"
                 min={0}
-                required
+                required={inputMode === 'new_purchase'}
                 value={fabricCost}
                 onChange={(e) => setFabricCost(e.target.value)}
-                placeholder="3500000"
+                placeholder={inputMode === 'existing_stock' ? '0 jika lupa' : '3500000'}
                 className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 text-xs"
               />
             </div>
@@ -445,19 +508,30 @@ export function FabricTab({
                         Nilai sisa: {formatIdr(Math.round(f.remaining_meters * f.cost_per_meter))}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEditModal(f)}
-                        className="p-1.5 rounded-lg border border-neutral-200 text-neutral-600 hover:text-brand-plum hover:bg-brand-cream/60 cursor-pointer"
-                        title="Edit Qty / Detail Kain"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-gold-stroke bg-brand-cream text-brand-plum hover:bg-brand-gold/50 text-[11px] font-semibold cursor-pointer"
+                        title="Edit Qty / Koreksi Sisa Meter Kain"
                       >
-                        <HandDrawnIcon name="edit" size={14} />
+                        <HandDrawnIcon name="edit" size={13} />
+                        <span>Edit</span>
                       </button>
+                      {f.remaining_meters > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkEmpty(f)}
+                          className="px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold cursor-pointer"
+                          title="Tandai roll ini sudah habis (0m)"
+                        >
+                          Habis (0m)
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleDeleteRoll(f)}
-                        className="p-1.5 rounded-lg border border-neutral-200 text-neutral-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                        className="p-1.5 rounded-lg border border-red-200 bg-red-50/60 text-red-500 hover:text-red-700 hover:bg-red-100 cursor-pointer"
                         title="Hapus Roll Kain"
                       >
                         <HandDrawnIcon name="trash" size={14} />

@@ -183,6 +183,7 @@ export const CASHFLOW_CATEGORIES = {
     'Aksesoris, Label & Packing',
     'Produksi Konten',
     'Shopee Ads',
+    'TikTok Ads / GMV Max',
     'Meta Ads / CPAS',
     'Sample Affiliate',
     'Gaji & Bonus Tim',
