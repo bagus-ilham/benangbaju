@@ -15,8 +15,9 @@ type OfflineTab = 'sales' | 'import_excel' | 'events' | 'returns'
 
 export default function PenjualanOfflinePage(): React.JSX.Element {
   const { data, isLoading, error, refetch } = useOfflineOverview()
-  const pnlQuery = usePnlDashboard()
   const [activeTab, setActiveTab] = useState<OfflineTab>('sales')
+  // Only load heavy 3-year P&L + returnLogs query when user opens the Returns tab!
+  const pnlQuery = usePnlDashboard(activeTab === 'returns')
 
   const events = useMemo(() => data?.events ?? [], [data])
   const sales = useMemo(() => data?.sales ?? [], [data])
@@ -75,7 +76,7 @@ export default function PenjualanOfflinePage(): React.JSX.Element {
             { id: 'events', label: `3. Event & Bazar (${events.length})` },
             {
               id: 'returns',
-              label: `4. Retur Shopee/TikTok & Barang Sampah (${pnlQuery.data?.returnLogs.length ?? 0})`,
+              label: `4. Retur Shopee/TikTok & Barang Sampah${pnlQuery.data ? ` (${pnlQuery.data.returnLogs.length})` : ''}`,
             },
           ] as const
         ).map((tab) => (

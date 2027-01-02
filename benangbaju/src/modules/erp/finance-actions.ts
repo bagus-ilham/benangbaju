@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import {
-  fetchErpVariants,
+  fetchCashWallets,
   getErpDb,
   recalculateWalletBalances,
   wrapErpDbError,
@@ -14,11 +14,9 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
   await requireAdmin()
   const db = getErpDb()
 
-  const wallets = await recalculateWalletBalances(db)
-  const walletMap = new Map(wallets.map((w) => [w.id, w.name]))
-
-  const [loansRes, recentEntriesRes, allAggEntriesRes, fabricsRes, vendorsRes, eventsRes, variants] =
+  const [wallets, loansRes, entriesRes, fabricsRes, vendorsRes, eventsRes, variantsRes] =
     await Promise.all([
+      fetchCashWallets(db),
       db.from('investor_loans').select('*').order('created_at', { ascending: false }),
       db
         .from('cashflow_entries')
@@ -26,21 +24,20 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
         .order('entry_date', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(2000),
-      // Full lightweight query WITHOUT 200-row limit so Modal Ayah Rp100 Jt & totals never truncate!
-      db
-        .from('cashflow_entries')
-        .select('entry_type, amount, loan_id, loan_bucket, category'),
       db.from('fabric_rolls').select('remaining_meters, cost_per_meter'),
       db.from('tailor_vendors').select('deposit_balance'),
       db.from('offline_events').select('deposit_amount, deposit_status'),
-      fetchErpVariants(db),
+      db
+        .from('product_variants')
+        .select('stock, stock_reject, stock_sample, stock_display, hpp_cost, exclude_from_asset'),
     ])
 
   if (loansRes.error) wrapErpDbError(loansRes.error, 'Gagal memuat data pinjaman modal')
-  if (recentEntriesRes.error) wrapErpDbError(recentEntriesRes.error, 'Gagal memuat mutasi kas')
-  if (allAggEntriesRes.error) wrapErpDbError(allAggEntriesRes.error, 'Gagal menghitung rekap kas')
+  if (entriesRes.error) wrapErpDbError(entriesRes.error, 'Gagal memuat mutasi kas')
 
-  const entries: CashflowEntry[] = (recentEntriesRes.data || []).map((e) => ({
+  const walletMap = new Map(wallets.map((w) => [w.id, w.name]))
+
+  const entries: CashflowEntry[] = (entriesRes.data || []).map((e) => ({
     ...e,
     amount: Number(e.amount || 0),
     wallet_name: walletMap.get(e.wallet_id) || '-',
@@ -54,8 +51,8 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
   let totalIn = 0
   let totalOut = 0
 
-  for (const e of allAggEntriesRes.data || []) {
-    const amt = Number(e.amount || 0)
+  for (const e of entries) {
+    const amt = e.amount
     if (e.entry_type === 'in') {
       totalIn += amt
       if (e.category === 'Modal Pinjaman Ayah') {
@@ -96,8 +93,17 @@ export async function getFinanceOverviewAction(): Promise<FinanceOverviewData> {
     }
   })
 
-  const physicalVariants = variants.filter((v) => !v.exclude_from_asset)
-  const excludedVirtualVariants = variants.filter((v) => v.exclude_from_asset)
+  const variantRows = (variantsRes.data || []).map((v) => ({
+    stock: Number(v.stock || 0),
+    stock_reject: Number(v.stock_reject || 0),
+    stock_sample: Number(v.stock_sample || 0),
+    stock_display: Number(v.stock_display || 0),
+    hpp_cost: Number(v.hpp_cost ?? 95417),
+    exclude_from_asset: Boolean(v.exclude_from_asset),
+  }))
+
+  const physicalVariants = variantRows.filter((v) => !v.exclude_from_asset)
+  const excludedVirtualVariants = variantRows.filter((v) => v.exclude_from_asset)
 
   const total_cash = wallets.reduce((acc, w) => acc + Number(w.current_balance || 0), 0)
   const total_fabric_value = (fabricsRes.data || []).reduce(

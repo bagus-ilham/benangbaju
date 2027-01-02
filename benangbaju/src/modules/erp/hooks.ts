@@ -36,10 +36,13 @@ import {
   importMarketplaceSalesBatchAction,
 } from './actions'
 
+const ERP_STALE_TIME = 5 * 60 * 1000 // 5 minutes for snappy ERP tab/page switching
+
 export function useFinanceOverview() {
   return useQuery({
     queryKey: ['admin', 'erp', 'finance'],
     queryFn: () => getFinanceOverviewAction(),
+    staleTime: ERP_STALE_TIME,
   })
 }
 
@@ -78,6 +81,7 @@ export function useProductionOverview() {
   return useQuery({
     queryKey: ['admin', 'erp', 'production'],
     queryFn: () => getProductionOverviewAction(),
+    staleTime: ERP_STALE_TIME,
   })
 }
 
@@ -147,6 +151,7 @@ export function useStockOpnameData() {
   return useQuery({
     queryKey: ['admin', 'erp', 'stock-opname'],
     queryFn: () => getStockOpnameDataAction(),
+    staleTime: ERP_STALE_TIME,
   })
 }
 
@@ -178,6 +183,7 @@ export function useOfflineOverview() {
   return useQuery({
     queryKey: ['admin', 'erp', 'offline'],
     queryFn: () => getOfflineOverviewAction(),
+    staleTime: ERP_STALE_TIME,
   })
 }
 

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import {
   BUCKET_COLUMN_MAP,
+  fetchCashWallets,
   fetchErpVariants,
   getErpDb,
   recalculateWalletBalances,
@@ -28,7 +29,7 @@ export async function getOfflineOverviewAction(): Promise<OfflineOverviewData> {
     db.from('offline_events').select('*').order('start_date', { ascending: false }),
     db.from('offline_sales').select('*').order('sale_date', { ascending: false }).limit(1000),
     db.from('offline_sale_items').select('*'),
-    recalculateWalletBalances(db),
+    fetchCashWallets(db),
     fetchErpVariants(db),
   ])
 

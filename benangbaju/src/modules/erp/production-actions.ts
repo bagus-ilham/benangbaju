@@ -3,6 +3,7 @@
 import { z } from 'zod'
 import { requireAdmin } from '@/lib/auth-guard'
 import {
+  fetchCashWallets,
   fetchErpVariants,
   getErpDb,
   notifyRestockIfRecovered,
@@ -51,7 +52,7 @@ export async function getProductionOverviewAction(): Promise<ProductionOverviewD
     db.from('production_batches').select('*').order('created_at', { ascending: false }).limit(80),
     db.from('production_batch_fabrics').select('*'),
     db.from('production_batch_items').select('*'),
-    recalculateWalletBalances(db),
+    fetchCashWallets(db),
     db.from('investor_loans').select('*').order('created_at', { ascending: false }),
     fetchErpVariants(db),
   ])

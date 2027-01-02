@@ -13,10 +13,12 @@ import {
   deleteChannelMonthlyPnlAction,
 } from './pnl-actions'
 
-export function usePnlDashboard() {
+export function usePnlDashboard(enabled = true) {
   return useQuery({
     queryKey: ['admin', 'erp', 'pnl'],
     queryFn: () => getPnlDashboardAction(),
+    enabled,
+    staleTime: 5 * 60 * 1000,
   })
 }
 

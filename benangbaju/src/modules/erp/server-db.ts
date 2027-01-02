@@ -76,6 +76,23 @@ export async function notifyRestockIfRecovered(
   }
 }
 
+/**
+ * Fast read-only wallet fetch (3 rows, ~5ms). Use this on read/overview actions;
+ * call `recalculateWalletBalances` only after write/edit/delete mutations.
+ */
+export async function fetchCashWallets(db: SupabaseClient): Promise<CashWallet[]> {
+  const { data: wallets, error: wErr } = await db
+    .from('cash_wallets')
+    .select('*')
+    .order('sort_order', { ascending: true })
+  if (wErr) wrapErpDbError(wErr, 'Gagal memuat dompet')
+  return (wallets || []).map((w) => ({
+    ...w,
+    initial_balance: Number(w.initial_balance || 0),
+    current_balance: Number(w.current_balance || 0),
+  })) as CashWallet[]
+}
+
 export async function recalculateWalletBalances(db: SupabaseClient): Promise<CashWallet[]> {
   const { data: wallets, error: wErr } = await db
     .from('cash_wallets')
