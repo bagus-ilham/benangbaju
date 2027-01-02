@@ -12,11 +12,13 @@ import {
 } from './server-db'
 import {
   calculateBatchItemHpps,
+  calculateRestockWeightedAverage,
   convertPurchaseToMeters,
   generateCode,
   getTodayWib,
 } from './utils'
 import type {
+  FabricRestockLog,
   FabricRoll,
   InvestorLoan,
   ProductionBatch,
@@ -28,21 +30,50 @@ export async function getProductionOverviewAction(): Promise<ProductionOverviewD
   await requireAdmin()
   const db = getErpDb()
 
-  const [fabricsRes, vendorsRes, batchesRes, bFabricsRes, bItemsRes, wallets, loansRes, variants] =
-    await Promise.all([
-      db.from('fabric_rolls').select('*').order('purchased_at', { ascending: false }),
-      db.from('tailor_vendors').select('*').order('name', { ascending: true }),
-      db.from('production_batches').select('*').order('created_at', { ascending: false }).limit(80),
-      db.from('production_batch_fabrics').select('*'),
-      db.from('production_batch_items').select('*'),
-      recalculateWalletBalances(db),
-      db.from('investor_loans').select('*').order('created_at', { ascending: false }),
-      fetchErpVariants(db),
-    ])
+  const [
+    fabricsRes,
+    restockLogsRes,
+    vendorsRes,
+    batchesRes,
+    bFabricsRes,
+    bItemsRes,
+    wallets,
+    loansRes,
+    variants,
+  ] = await Promise.all([
+    db.from('fabric_rolls').select('*').order('updated_at', { ascending: false }),
+    db
+      .from('fabric_restock_logs')
+      .select('*')
+      .order('purchased_at', { ascending: false })
+      .order('created_at', { ascending: false }),
+    db.from('tailor_vendors').select('*').order('name', { ascending: true }),
+    db.from('production_batches').select('*').order('created_at', { ascending: false }).limit(80),
+    db.from('production_batch_fabrics').select('*'),
+    db.from('production_batch_items').select('*'),
+    recalculateWalletBalances(db),
+    db.from('investor_loans').select('*').order('created_at', { ascending: false }),
+    fetchErpVariants(db),
+  ])
 
   if (fabricsRes.error) wrapErpDbError(fabricsRes.error, 'Gagal memuat stok kain')
   if (vendorsRes.error) wrapErpDbError(vendorsRes.error, 'Gagal memuat vendor makloon')
   if (batchesRes.error) wrapErpDbError(batchesRes.error, 'Gagal memuat batch produksi')
+
+  const restockLogsByRoll = new Map<string, FabricRestockLog[]>()
+  for (const row of restockLogsRes.data || []) {
+    const item: FabricRestockLog = {
+      ...row,
+      purchase_qty: Number(row.purchase_qty || 0),
+      meters_per_kg: row.meters_per_kg != null ? Number(row.meters_per_kg) : null,
+      meters_added: Number(row.meters_added || 0),
+      total_cost: Number(row.total_cost || 0),
+      cost_per_meter: Number(row.cost_per_meter || 0),
+    }
+    const list = restockLogsByRoll.get(item.fabric_roll_id) || []
+    list.push(item)
+    restockLogsByRoll.set(item.fabric_roll_id, list)
+  }
 
   const fabrics: FabricRoll[] = (fabricsRes.data || []).map((f) => ({
     ...f,
@@ -52,6 +83,7 @@ export async function getProductionOverviewAction(): Promise<ProductionOverviewD
     remaining_meters: Number(f.remaining_meters || 0),
     total_cost: Number(f.total_cost || 0),
     cost_per_meter: Number(f.cost_per_meter || 0),
+    restock_logs: restockLogsByRoll.get(f.id) || [],
   }))
 
   const vendors: TailorVendor[] = (vendorsRes.data || []).map((v) => ({
@@ -138,11 +170,48 @@ const createFabricRollSchema = z.object({
 })
 
 export async function createFabricRollAction(
-  input: z.infer<typeof createFabricRollSchema>
-): Promise<{ id: string; roll_code: string }> {
+  input: z.input<typeof createFabricRollSchema>
+): Promise<{ id: string; roll_code: string; merged: boolean; cost_per_meter: number; remaining_meters: number }> {
   const { user } = await requireAdmin()
   const parsed = createFabricRollSchema.parse(input)
   const db = getErpDb()
+
+  const normType = parsed.fabric_type.trim().toLowerCase()
+  const normColor = parsed.color_name.trim().toLowerCase()
+
+  // Check if a master fabric card with the same (fabric_type + color_name) already exists -> auto-restock!
+  const { data: allRolls } = await db
+    .from('fabric_rolls')
+    .select('id, roll_code, fabric_type, color_name')
+
+  const existingMaster = (allRolls || []).find(
+    (r) =>
+      String(r.fabric_type || '').trim().toLowerCase() === normType &&
+      String(r.color_name || '').trim().toLowerCase() === normColor
+  )
+
+  if (existingMaster) {
+    const restocked = await restockFabricRollAction({
+      fabric_roll_id: existingMaster.id,
+      supplier_name: parsed.supplier_name,
+      purchase_unit: parsed.purchase_unit,
+      purchase_qty: parsed.purchase_qty,
+      meters_per_kg: parsed.meters_per_kg,
+      total_cost: parsed.total_cost,
+      wallet_id: parsed.wallet_id,
+      loan_id: parsed.loan_id,
+      purchased_at: parsed.purchased_at,
+      record_cashflow: parsed.record_cashflow,
+      notes: parsed.notes,
+    })
+    return {
+      id: existingMaster.id,
+      roll_code: existingMaster.roll_code,
+      merged: true,
+      cost_per_meter: restocked.next_cost_per_meter,
+      remaining_meters: restocked.next_remaining_meters,
+    }
+  }
 
   const totalMeters = convertPurchaseToMeters(
     parsed.purchase_unit,
@@ -176,6 +245,22 @@ export async function createFabricRollAction(
 
   if (error) wrapErpDbError(error, 'Gagal menyimpan pembelian kain')
 
+  await db.from('fabric_restock_logs').insert({
+    fabric_roll_id: data.id,
+    supplier_name: parsed.supplier_name.trim(),
+    purchase_unit: parsed.purchase_unit,
+    purchase_qty: parsed.purchase_qty,
+    meters_per_kg: parsed.purchase_unit === 'kg' ? parsed.meters_per_kg || 4.5 : null,
+    meters_added: totalMeters,
+    total_cost: Math.round(parsed.total_cost),
+    cost_per_meter: costPerMeter,
+    wallet_id: parsed.wallet_id || null,
+    loan_id: parsed.loan_id || null,
+    purchased_at: parsed.purchased_at,
+    notes: parsed.notes?.trim() || 'Pembelian / saldo awal',
+    created_by: user.id,
+  })
+
   if (parsed.record_cashflow && parsed.wallet_id && parsed.total_cost > 0) {
     await db.from('cashflow_entries').insert({
       entry_date: parsed.purchased_at,
@@ -187,13 +272,178 @@ export async function createFabricRollAction(
       loan_bucket: parsed.loan_id ? 'kain' : null,
       reference_type: 'fabric_roll',
       reference_id: data.id,
-      description: `Beli Kain ${parsed.fabric_type} (${parsed.color_name}) ${parsed.purchase_qty} ${parsed.purchase_unit} = ${totalMeters}m [${rollCode}]`,
+      description: `Beli Kain ${parsed.fabric_type.trim()} (${parsed.color_name.trim()}) ${parsed.purchase_qty} ${parsed.purchase_unit} = ${totalMeters}m [${rollCode}]`,
       created_by: user.id,
     })
     await recalculateWalletBalances(db)
   }
 
-  return data
+  return {
+    ...data,
+    merged: false,
+    cost_per_meter: costPerMeter,
+    remaining_meters: totalMeters,
+  }
+}
+
+const restockFabricRollSchema = z.object({
+  fabric_roll_id: z.string().uuid(),
+  supplier_name: z.string().min(1),
+  purchase_unit: z.enum(['meter', 'yard', 'kg']),
+  purchase_qty: z.number().positive(),
+  meters_per_kg: z.number().positive().nullable().optional(),
+  total_cost: z.number().nonnegative(),
+  wallet_id: z.string().uuid().nullable().optional(),
+  loan_id: z.string().uuid().nullable().optional(),
+  purchased_at: z.string().min(8),
+  record_cashflow: z.boolean().default(true),
+  notes: z.string().nullable().optional(),
+})
+
+export async function restockFabricRollAction(
+  input: z.input<typeof restockFabricRollSchema>
+): Promise<{
+  log_id: string
+  meters_added: number
+  next_remaining_meters: number
+  next_cost_per_meter: number
+}> {
+  const { user } = await requireAdmin()
+  const parsed = restockFabricRollSchema.parse(input)
+  const db = getErpDb()
+
+  const { data: roll, error: rErr } = await db
+    .from('fabric_rolls')
+    .select('*')
+    .eq('id', parsed.fabric_roll_id)
+    .single()
+  if (rErr || !roll) wrapErpDbError(rErr, 'Master kain tidak ditemukan')
+
+  const metersAdded = convertPurchaseToMeters(
+    parsed.purchase_unit,
+    parsed.purchase_qty,
+    parsed.meters_per_kg
+  )
+  const calc = calculateRestockWeightedAverage({
+    currentRemainingMeters: Number(roll.remaining_meters || 0),
+    currentCostPerMeter: Number(roll.cost_per_meter || 0),
+    addedMeters: metersAdded,
+    addedTotalCost: parsed.total_cost,
+  })
+
+  const nextTotalMeters = Number((Number(roll.total_meters || 0) + metersAdded).toFixed(2))
+  const nextTotalCost = Math.round(Number(roll.total_cost || 0) + Math.round(parsed.total_cost))
+
+  const { data: logRow, error: lErr } = await db
+    .from('fabric_restock_logs')
+    .insert({
+      fabric_roll_id: roll.id,
+      supplier_name: parsed.supplier_name.trim(),
+      purchase_unit: parsed.purchase_unit,
+      purchase_qty: parsed.purchase_qty,
+      meters_per_kg: parsed.purchase_unit === 'kg' ? parsed.meters_per_kg || 4.5 : null,
+      meters_added: metersAdded,
+      total_cost: Math.round(parsed.total_cost),
+      cost_per_meter: calc.addedCostPerMeter,
+      wallet_id: parsed.wallet_id || null,
+      loan_id: parsed.loan_id || null,
+      purchased_at: parsed.purchased_at,
+      notes: parsed.notes?.trim() || 'Restock / Repeat Order',
+      created_by: user.id,
+    })
+    .select('id')
+    .single()
+  if (lErr) wrapErpDbError(lErr, 'Gagal mencatat riwayat restock kain')
+
+  const { error: uErr } = await db
+    .from('fabric_rolls')
+    .update({
+      supplier_name: parsed.supplier_name.trim(),
+      purchased_at: parsed.purchased_at,
+      total_meters: nextTotalMeters,
+      remaining_meters: calc.nextRemainingMeters,
+      total_cost: nextTotalCost,
+      cost_per_meter: calc.nextCostPerMeter,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', roll.id)
+  if (uErr) wrapErpDbError(uErr, 'Gagal memperbarui stok master kain')
+
+  if (parsed.record_cashflow && parsed.wallet_id && parsed.total_cost > 0) {
+    await db.from('cashflow_entries').insert({
+      entry_date: parsed.purchased_at,
+      entry_type: 'out',
+      wallet_id: parsed.wallet_id,
+      category: 'Beli Kain / Bahan Baku',
+      amount: Math.round(parsed.total_cost),
+      loan_id: parsed.loan_id || null,
+      loan_bucket: parsed.loan_id ? 'kain' : null,
+      reference_type: 'fabric_restock',
+      reference_id: logRow.id,
+      description: `Restock Kain ${roll.fabric_type} (${roll.color_name}) +${parsed.purchase_qty} ${parsed.purchase_unit} = +${metersAdded}m [${roll.roll_code}]`,
+      created_by: user.id,
+    })
+    await recalculateWalletBalances(db)
+  }
+
+  return {
+    log_id: logRow.id,
+    meters_added: metersAdded,
+    next_remaining_meters: calc.nextRemainingMeters,
+    next_cost_per_meter: calc.nextCostPerMeter,
+  }
+}
+
+export async function deleteFabricRestockLogAction(logId: string): Promise<void> {
+  await requireAdmin()
+  const db = getErpDb()
+
+  const { data: log, error: lErr } = await db
+    .from('fabric_restock_logs')
+    .select('*')
+    .eq('id', logId)
+    .single()
+  if (lErr || !log) wrapErpDbError(lErr, 'Riwayat restock tidak ditemukan')
+
+  const { data: roll, error: rErr } = await db
+    .from('fabric_rolls')
+    .select('id, remaining_meters, total_meters, total_cost')
+    .eq('id', log.fabric_roll_id)
+    .single()
+  if (rErr || !roll) wrapErpDbError(rErr, 'Master kain tidak ditemukan')
+
+  const metersToRemove = Number(log.meters_added || 0)
+  const currentRem = Number(roll.remaining_meters || 0)
+  if (currentRem + 0.001 < metersToRemove) {
+    throw new Error(
+      `Tidak dapat membatalkan restock (+${metersToRemove}m) karena sisa kain saat ini hanya ${currentRem}m (sebagian sudah terpakai di produksi).`
+    )
+  }
+
+  const nextRem = Math.max(0, Number((currentRem - metersToRemove).toFixed(2)))
+  const nextTotal = Math.max(0, Number((Number(roll.total_meters || 0) - metersToRemove).toFixed(2)))
+  const nextCost = Math.max(0, Math.round(Number(roll.total_cost || 0) - Number(log.total_cost || 0)))
+
+  await db
+    .from('fabric_rolls')
+    .update({
+      remaining_meters: nextRem,
+      total_meters: nextTotal,
+      total_cost: nextCost,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', roll.id)
+
+  await db
+    .from('cashflow_entries')
+    .delete()
+    .eq('reference_type', 'fabric_restock')
+    .eq('reference_id', logId)
+
+  const { error: dErr } = await db.from('fabric_restock_logs').delete().eq('id', logId)
+  if (dErr) wrapErpDbError(dErr, 'Gagal menghapus riwayat restock')
+
+  await recalculateWalletBalances(db)
 }
 
 const createVendorSchema = z.object({
@@ -708,6 +958,19 @@ export async function deleteFabricRollAction(rollId: string): Promise<void> {
     throw new Error(
       `Roll kain ini sudah dipakai di ${count} batch produksi. Hapus atau ubah batch produksi terkait terlebih dahulu.`
     )
+  }
+
+  const { data: rollLogs } = await db
+    .from('fabric_restock_logs')
+    .select('id')
+    .eq('fabric_roll_id', rollId)
+  const logIds = (rollLogs || []).map((l) => l.id)
+  if (logIds.length > 0) {
+    await db
+      .from('cashflow_entries')
+      .delete()
+      .eq('reference_type', 'fabric_restock')
+      .in('reference_id', logIds)
   }
 
   await db

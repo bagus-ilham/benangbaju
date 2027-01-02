@@ -10,6 +10,8 @@ export {
 export {
   getProductionOverviewAction,
   createFabricRollAction,
+  restockFabricRollAction,
+  deleteFabricRestockLogAction,
   updateFabricRollAction,
   deleteFabricRollAction,
   createTailorVendorAction,

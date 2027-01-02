@@ -111,6 +111,37 @@ export function convertPurchaseToMeters(
 }
 
 /**
+ * Computes weighted-average cost per meter and new remaining meters when restocking an existing fabric.
+ */
+export function calculateRestockWeightedAverage(params: {
+  currentRemainingMeters: number
+  currentCostPerMeter: number
+  addedMeters: number
+  addedTotalCost: number
+}): { nextRemainingMeters: number; nextCostPerMeter: number; addedCostPerMeter: number } {
+  const curRem = Math.max(0, Number(params.currentRemainingMeters) || 0)
+  const curCpm = Math.max(0, Number(params.currentCostPerMeter) || 0)
+  const addM = Math.max(0, Number(params.addedMeters) || 0)
+  const addCost = Math.max(0, Math.round(Number(params.addedTotalCost) || 0))
+
+  const nextRemainingMeters = Number((curRem + addM).toFixed(2))
+  const addedCostPerMeter = addM > 0 ? Math.round(addCost / addM) : 0
+
+  if (nextRemainingMeters <= 0) {
+    return { nextRemainingMeters: 0, nextCostPerMeter: curCpm, addedCostPerMeter }
+  }
+
+  // If addedTotalCost is 0 (e.g. existing stock without known price) and we already have a cost/m, preserve existing cost/m
+  if (addCost === 0 && curCpm > 0 && curRem === 0) {
+    return { nextRemainingMeters, nextCostPerMeter: curCpm, addedCostPerMeter: 0 }
+  }
+
+  const totalValue = curRem * curCpm + addCost
+  const nextCostPerMeter = Math.round(totalValue / nextRemainingMeters)
+  return { nextRemainingMeters, nextCostPerMeter, addedCostPerMeter }
+}
+
+/**
  * Estimates expected garment pcs from available meters and per-pcs consumption.
  */
 export function calculateExpectedPcs(totalMeters: number, consumptionPerPcs: number): number {

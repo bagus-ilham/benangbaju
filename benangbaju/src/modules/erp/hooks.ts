@@ -8,6 +8,8 @@ import {
   updateInvestorLoanAllocationsAction,
   getProductionOverviewAction,
   createFabricRollAction,
+  restockFabricRollAction,
+  deleteFabricRestockLogAction,
   updateFabricRollAction,
   deleteFabricRollAction,
   createTailorVendorAction,
@@ -83,6 +85,26 @@ export function useCreateFabricRoll() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: createFabricRollAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useRestockFabricRoll() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: restockFabricRollAction,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
+    },
+  })
+}
+
+export function useDeleteFabricRestockLog() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteFabricRestockLogAction,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'erp'] })
     },

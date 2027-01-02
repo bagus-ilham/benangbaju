@@ -9,10 +9,13 @@ import { Pagination } from '@/shared/components/Pagination'
 import { useClientPagination } from '@/shared/hooks/useClientPagination'
 import {
   useCreateFabricRoll,
+  useDeleteFabricRestockLog,
   useDeleteFabricRoll,
+  useRestockFabricRoll,
   useUpdateFabricRoll,
 } from '@/modules/erp/hooks'
 import {
+  calculateRestockWeightedAverage,
   convertPurchaseToMeters,
   DEFAULT_METERS_PER_KG,
   formatIdr,
@@ -34,6 +37,8 @@ export function FabricTab({
   primaryLoan,
 }: FabricTabProps): React.JSX.Element {
   const createFabric = useCreateFabricRoll()
+  const restockFabric = useRestockFabricRoll()
+  const deleteRestockLog = useDeleteFabricRestockLog()
   const updateFabric = useUpdateFabricRoll()
   const deleteFabric = useDeleteFabricRoll()
 
@@ -51,9 +56,23 @@ export function FabricTab({
   const [fabricRecordCf, setFabricRecordCf] = useState(true)
   const [purchasedAt, setPurchasedAt] = useState(getTodayWib)
 
-  // Search & Filter state
+  // Search, Filter & Expanded History state
   const [searchQuery, setSearchQuery] = useState('')
   const [stockFilter, setStockFilter] = useState<'all' | 'available' | 'empty'>('all')
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null)
+
+  // Restock Modal state
+  const [restockingRoll, setRestockingRoll] = useState<FabricRoll | null>(null)
+  const [rsDate, setRsDate] = useState(getTodayWib)
+  const [rsSupplier, setRsSupplier] = useState('')
+  const [rsUnit, setRsUnit] = useState<FabricPurchaseUnit>('yard')
+  const [rsQty, setRsQty] = useState('')
+  const [rsMetersPerKg, setRsMetersPerKg] = useState(String(DEFAULT_METERS_PER_KG))
+  const [rsCost, setRsCost] = useState('')
+  const [rsRecordCf, setRsRecordCf] = useState(true)
+  const [rsWalletId, setRsWalletId] = useState('')
+  const [rsLinkLoan, setRsLinkLoan] = useState(true)
+  const [rsNotes, setRsNotes] = useState('')
 
   // Edit Modal state
   const [editingRoll, setEditingRoll] = useState<FabricRoll | null>(null)
@@ -70,6 +89,39 @@ export function FabricTab({
   const [editSyncCf, setEditSyncCf] = useState(true)
   const [editRemainingOverride, setEditRemainingOverride] = useState('')
   const [editNotes, setEditNotes] = useState('')
+
+  // Autocomplete suggestion lists from existing master fabrics & restock logs
+  const { supplierSuggestions, typeSuggestions, colorSuggestions } = useMemo(() => {
+    const supSet = new Set<string>()
+    const typeSet = new Set<string>()
+    const colSet = new Set<string>()
+    for (const f of fabrics) {
+      if (f.supplier_name?.trim()) supSet.add(f.supplier_name.trim())
+      if (f.fabric_type?.trim()) typeSet.add(f.fabric_type.trim())
+      if (f.color_name?.trim()) colSet.add(f.color_name.trim())
+      for (const l of f.restock_logs || []) {
+        if (l.supplier_name?.trim()) supSet.add(l.supplier_name.trim())
+      }
+    }
+    return {
+      supplierSuggestions: Array.from(supSet).sort((a, b) => a.localeCompare(b)),
+      typeSuggestions: Array.from(typeSet).sort((a, b) => a.localeCompare(b)),
+      colorSuggestions: Array.from(colSet).sort((a, b) => a.localeCompare(b)),
+    }
+  }, [fabrics])
+
+  // Detect if typed fabric_type + color_name already exists in master list
+  const matchingExistingMaster = useMemo(() => {
+    const nt = fabricType.trim().toLowerCase()
+    const nc = colorName.trim().toLowerCase()
+    if (!nt || !nc) return null
+    return (
+      fabrics.find(
+        (f) =>
+          f.fabric_type.trim().toLowerCase() === nt && f.color_name.trim().toLowerCase() === nc
+      ) || null
+    )
+  }, [fabrics, fabricType, colorName])
 
   const filteredFabrics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -94,6 +146,21 @@ export function FabricTab({
   const previewCostPerM =
     previewMeters > 0 ? Math.round((Number(fabricCost) || 0) / previewMeters) : 0
 
+  const restockPreviewMeters = convertPurchaseToMeters(
+    rsUnit,
+    Number(rsQty) || 0,
+    Number(rsMetersPerKg) || DEFAULT_METERS_PER_KG
+  )
+  const restockWeightedPreview = useMemo(() => {
+    if (!restockingRoll) return null
+    return calculateRestockWeightedAverage({
+      currentRemainingMeters: restockingRoll.remaining_meters,
+      currentCostPerMeter: restockingRoll.cost_per_meter,
+      addedMeters: restockPreviewMeters,
+      addedTotalCost: Number(rsCost) || 0,
+    })
+  }, [restockingRoll, restockPreviewMeters, rsCost])
+
   const editPreviewMeters = convertPurchaseToMeters(
     editUnit,
     Number(editQty) || 0,
@@ -101,6 +168,51 @@ export function FabricTab({
   )
   const editPreviewCostPerM =
     editPreviewMeters > 0 ? Math.round((Number(editCost) || 0) / editPreviewMeters) : 0
+
+  const openRestockModal = (roll: FabricRoll) => {
+    setRestockingRoll(roll)
+    setRsDate(getTodayWib())
+    setRsSupplier(roll.supplier_name)
+    setRsUnit(roll.purchase_unit)
+    setRsQty('')
+    setRsMetersPerKg(String(roll.meters_per_kg ?? DEFAULT_METERS_PER_KG))
+    setRsCost('')
+    setRsRecordCf(true)
+    setRsWalletId(roll.wallet_id || defaultWalletId)
+    setRsLinkLoan(true)
+    setRsNotes('')
+  }
+
+  const handleSaveRestock = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!restockingRoll) return
+    const qty = Number(rsQty)
+    if (!qty || qty <= 0) {
+      toast.error('Masukkan jumlah restock kain (> 0)')
+      return
+    }
+    try {
+      const res = await restockFabric.mutateAsync({
+        fabric_roll_id: restockingRoll.id,
+        supplier_name: rsSupplier.trim() || restockingRoll.supplier_name,
+        purchase_unit: rsUnit,
+        purchase_qty: qty,
+        meters_per_kg: rsUnit === 'kg' ? Number(rsMetersPerKg) || DEFAULT_METERS_PER_KG : null,
+        total_cost: Number(rsCost) || 0,
+        wallet_id: rsRecordCf ? rsWalletId || defaultWalletId : null,
+        loan_id: rsLinkLoan && primaryLoan ? primaryLoan.id : null,
+        purchased_at: rsDate,
+        record_cashflow: rsRecordCf,
+        notes: rsNotes.trim() || null,
+      })
+      toast.success(
+        `Restock +${res.meters_added}m berhasil! Sisa ${restockingRoll.fabric_type} (${restockingRoll.color_name}) jadi ${res.next_remaining_meters}m (${formatIdr(res.next_cost_per_meter)}/m)`
+      )
+      setRestockingRoll(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan restock kain')
+    }
+  }
 
   const openEditModal = (roll: FabricRoll) => {
     setEditingRoll(roll)
@@ -170,7 +282,7 @@ export function FabricTab({
   const handleMarkEmpty = async (roll: FabricRoll) => {
     if (
       !window.confirm(
-        `Tandai roll ${roll.roll_code} (${roll.fabric_type} - ${roll.color_name}) sebagai HABIS (0 meter)? Tidak akan mengubah Mutasi Kas.`
+        `Tandai kain ${roll.fabric_type} (${roll.color_name}) sebagai HABIS (0 meter)? Tidak akan mengubah Mutasi Kas.`
       )
     ) {
       return
@@ -182,7 +294,7 @@ export function FabricTab({
         remaining_meters_override: 0,
         notes: roll.notes || 'Ditandai habis (0m)',
       })
-      toast.success(`Roll ${roll.roll_code} ditandai HABIS (0 m)`)
+      toast.success(`${roll.fabric_type} (${roll.color_name}) ditandai HABIS (0 m)`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal mengubah sisa meter')
     }
@@ -191,16 +303,16 @@ export function FabricTab({
   const handleDeleteRoll = async (roll: FabricRoll) => {
     if (
       !window.confirm(
-        `Hapus roll kain ${roll.roll_code} (${roll.fabric_type} - ${roll.color_name})? Catatan kas pembelian kain ini juga akan dihapus & saldo dompet dihitung ulang.`
+        `Hapus master kain ${roll.fabric_type} (${roll.color_name})? Seluruh riwayat pembelian & catatan kas pembelian kain ini juga akan dihapus & saldo dompet dihitung ulang.`
       )
     ) {
       return
     }
     try {
       await deleteFabric.mutateAsync(roll.id)
-      toast.success(`Roll ${roll.roll_code} berhasil dihapus`)
+      toast.success(`Kain ${roll.fabric_type} (${roll.color_name}) berhasil dihapus`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menghapus roll kain')
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus kain')
     }
   }
 
@@ -226,12 +338,16 @@ export function FabricTab({
         purchased_at: purchasedAt,
         record_cashflow: fabricRecordCf,
       })
-      toast.success(`Kain tersimpan (${res.roll_code}) — ${previewMeters} m`)
-      setSupplierName('')
-      setFabricType('')
-      setColorName('')
+      if (res.merged) {
+        toast.success(
+          `Digabung sebagai Restock ke ${res.roll_code}! Sisa jadi ${res.remaining_meters}m (Rata-rata ${formatIdr(res.cost_per_meter)}/m)`
+        )
+      } else {
+        toast.success(`Kain baru tersimpan (${res.roll_code}) — ${previewMeters} m`)
+      }
       setPurchaseQty('')
       setFabricCost('')
+      setColorName('')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal menyimpan kain')
     }
@@ -239,13 +355,32 @@ export function FabricTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Shared Datalists for Autocomplete */}
+      <datalist id="fabric-supplier-suggestions">
+        {supplierSuggestions.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+      <datalist id="fabric-type-suggestions">
+        {typeSuggestions.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+      <datalist id="fabric-color-suggestions">
+        {colorSuggestions.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+
       <section className="lg:col-span-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-4">
         <div>
           <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
-            {inputMode === 'new_purchase' ? 'Beli Kain Baru (Satuan Campuran)' : 'Input Stok Kain Lama (Sudah Ada)'}
+            {inputMode === 'new_purchase'
+              ? 'Beli Kain Baru / Repeat Order'
+              : 'Input Stok Kain Lama (Sudah Ada)'}
           </h3>
           <p className="text-xs text-neutral-500">
-            Mendukung Meter, Yard (otomatis × 0,9144), dan Kg (konversi ke meter sesuai jenis kain).
+            Supplier, Jenis Kain, &amp; Warna otomatis menyarankan nama yang pernah diinput. Jenis &amp; warna yang sama otomatis digabung sebagai <strong>Restock</strong> (1 kartu rapi).
           </p>
         </div>
 
@@ -287,6 +422,7 @@ export function FabricTab({
             Mode <strong>Stok Kain Lama</strong> tidak memotong saldo dompet maupun Modal Ayah — cocok untuk memasukkan kain yang sudah ada di gudang.
           </div>
         )}
+
         <form onSubmit={handleCreateFabric} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -302,10 +438,11 @@ export function FabricTab({
               <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Supplier</label>
               <input
                 type="text"
+                list="fabric-supplier-suggestions"
                 required
                 value={supplierName}
                 onChange={(e) => setSupplierName(e.target.value)}
-                placeholder="cth: Toko Kain Tamim"
+                placeholder="Pilih / ketik supplier..."
                 className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
               />
             </div>
@@ -315,10 +452,11 @@ export function FabricTab({
               <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Jenis Kain</label>
               <input
                 type="text"
+                list="fabric-type-suggestions"
                 required
                 value={fabricType}
                 onChange={(e) => setFabricType(e.target.value)}
-                placeholder="cth: Cotton Toyobo / Linen"
+                placeholder="Pilih / ketik jenis kain..."
                 className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
               />
             </div>
@@ -326,14 +464,24 @@ export function FabricTab({
               <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Warna</label>
               <input
                 type="text"
+                list="fabric-color-suggestions"
                 required
                 value={colorName}
                 onChange={(e) => setColorName(e.target.value)}
-                placeholder="cth: Milky Choco"
+                placeholder="Pilih / ketik warna..."
                 className="w-full rounded-xl border border-neutral-300 px-3 py-2 text-xs"
               />
             </div>
           </div>
+
+          {matchingExistingMaster && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] text-emerald-900">
+              Kain <strong>{matchingExistingMaster.fabric_type} ({matchingExistingMaster.color_name})</strong> sudah ada di daftar (sisa{' '}
+              <strong>{matchingExistingMaster.remaining_meters} m</strong>). Saat disimpan akan otomatis digabung sebagai{' '}
+              <strong>Restock</strong> dengan harga rata-rata tertimbang!
+            </div>
+          )}
+
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Satuan Beli</label>
@@ -436,7 +584,7 @@ export function FabricTab({
           </div>
 
           <Button type="submit" variant="cta" className="w-full" isLoading={createFabric.isPending}>
-            Simpan Stok Kain
+            {matchingExistingMaster ? 'Tambah sebagai Restock Kain' : 'Simpan Stok Kain'}
           </Button>
         </form>
       </section>
@@ -444,7 +592,7 @@ export function FabricTab({
       <section className="lg:col-span-7 rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <h3 className="text-sm font-heading uppercase tracking-wider font-semibold text-brand-plum">
-            Daftar Roll Kain ({filteredFabrics.length})
+            Master Stok Kain ({filteredFabrics.length})
           </h3>
           <div className="flex flex-wrap items-center gap-2">
             <AdminSearchInput
@@ -453,7 +601,7 @@ export function FabricTab({
                 setSearchQuery(val)
                 pagination.setPage(1)
               }}
-              placeholder="Cari kode, jenis, warna, supplier..."
+              placeholder="Cari jenis, warna, supplier..."
               className="w-full sm:w-56"
             />
             <select
@@ -473,73 +621,154 @@ export function FabricTab({
 
         {filteredFabrics.length === 0 ? (
           <p className="text-xs text-neutral-500 py-8 text-center">
-            Tidak ada roll kain yang cocok dengan filter.
+            Tidak ada kain yang cocok dengan filter.
           </p>
         ) : (
           <>
-            <div className="space-y-2.5">
-              {pagination.paginatedItems.map((f) => (
-                <div
-                  key={f.id}
-                  className="rounded-xl border border-neutral-200 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-brand-plum">
-                      {f.roll_code} — {f.fabric_type} ({f.color_name})
-                    </p>
-                    <p className="text-[11px] text-neutral-500">
-                      {f.supplier_name} • {f.purchased_at} • Beli {f.purchase_qty} {f.purchase_unit} →{' '}
-                      {f.total_meters} m • {formatIdr(f.cost_per_meter)}/m
-                    </p>
-                    {f.notes && <p className="text-[10px] text-neutral-400 mt-0.5">Catatan: {f.notes}</p>}
-                  </div>
-                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                    <div className="text-left sm:text-right">
-                      <span
-                        className={`inline-block text-xs font-bold px-2.5 py-1 rounded-full ${
-                          f.remaining_meters > 0
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-neutral-100 text-neutral-500'
-                        }`}
-                      >
-                        Sisa {f.remaining_meters} m
-                      </span>
-                      <p className="text-[10px] text-neutral-500 mt-0.5">
-                        Nilai sisa: {formatIdr(Math.round(f.remaining_meters * f.cost_per_meter))}
-                      </p>
+            <div className="space-y-3">
+              {pagination.paginatedItems.map((f) => {
+                const logs = f.restock_logs || []
+                const isExpanded = expandedHistoryId === f.id
+                return (
+                  <div
+                    key={f.id}
+                    className="rounded-xl border border-neutral-200 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-xs font-bold text-brand-plum">
+                            {f.fabric_type} ({f.color_name})
+                          </p>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500">
+                            {f.roll_code}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                          Supplier terakhir: <strong>{f.supplier_name}</strong> • Update: {f.purchased_at} • Rata-rata{' '}
+                          <strong className="text-brand-plum">{formatIdr(f.cost_per_meter)}/m</strong>
+                        </p>
+                        {f.notes && <p className="text-[10px] text-neutral-400 mt-0.5">Catatan: {f.notes}</p>}
+                      </div>
+
+                      <div className="text-left sm:text-right shrink-0">
+                        <span
+                          className={`inline-block text-xs font-bold px-2.5 py-1 rounded-full ${
+                            f.remaining_meters > 0
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-neutral-100 text-neutral-500'
+                          }`}
+                        >
+                          Sisa {f.remaining_meters} m
+                        </span>
+                        <p className="text-[10px] text-neutral-500 mt-0.5">
+                          Nilai sisa: {formatIdr(Math.round(f.remaining_meters * f.cost_per_meter))}
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+
+                    {/* Action Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-100">
                       <button
                         type="button"
-                        onClick={() => openEditModal(f)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-gold-stroke bg-brand-cream text-brand-plum hover:bg-brand-gold/50 text-[11px] font-semibold cursor-pointer"
-                        title="Edit Qty / Koreksi Sisa Meter Kain"
+                        onClick={() => setExpandedHistoryId(isExpanded ? null : f.id)}
+                        className="text-[11px] font-semibold text-brand-blue-text hover:underline cursor-pointer"
                       >
-                        <HandDrawnIcon name="edit" size={13} />
-                        <span>Edit</span>
+                        {isExpanded ? '▾ Sembunyikan Riwayat Beli' : `▸ Riwayat Beli / Restock (${logs.length})`}
                       </button>
-                      {f.remaining_meters > 0 && (
+
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleMarkEmpty(f)}
-                          className="px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold cursor-pointer"
-                          title="Tandai roll ini sudah habis (0m)"
+                          onClick={() => openRestockModal(f)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-bold cursor-pointer"
+                          title="Repeat Order / Tambah Stok Kain Ini"
                         >
-                          Habis (0m)
+                          <HandDrawnIcon name="plus" size={12} />
+                          <span>Restock</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRoll(f)}
-                        className="p-1.5 rounded-lg border border-red-200 bg-red-50/60 text-red-500 hover:text-red-700 hover:bg-red-100 cursor-pointer"
-                        title="Hapus Roll Kain"
-                      >
-                        <HandDrawnIcon name="trash" size={14} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(f)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-brand-gold-stroke bg-brand-cream text-brand-plum hover:bg-brand-gold/50 text-[11px] font-semibold cursor-pointer"
+                          title="Edit Detail / Koreksi Sisa Meter"
+                        >
+                          <HandDrawnIcon name="edit" size={12} />
+                          <span>Edit</span>
+                        </button>
+                        {f.remaining_meters > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkEmpty(f)}
+                            className="px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold cursor-pointer"
+                            title="Tandai kain ini habis (0m)"
+                          >
+                            Habis (0m)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoll(f)}
+                          className="p-1.5 rounded-lg border border-red-200 bg-red-50/60 text-red-500 hover:text-red-700 hover:bg-red-100 cursor-pointer"
+                          title="Hapus Master Kain"
+                        >
+                          <HandDrawnIcon name="trash" size={13} />
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Expandable Restock History */}
+                    {isExpanded && (
+                      <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3 space-y-2 text-[11px]">
+                        {logs.length === 0 ? (
+                          <p className="text-neutral-400 italic">Belum ada riwayat pembelian tercatat.</p>
+                        ) : (
+                          logs.map((l) => (
+                            <div
+                              key={l.id}
+                              className="flex items-center justify-between gap-2 pb-1.5 border-b border-neutral-200/70 last:border-0 last:pb-0"
+                            >
+                              <div>
+                                <p className="font-semibold text-brand-plum">
+                                  {l.purchased_at} • +{l.purchase_qty} {l.purchase_unit} (+{l.meters_added} m)
+                                </p>
+                                <p className="text-[10px] text-neutral-500">
+                                  {l.supplier_name} • {formatIdr(l.total_cost)} ({formatIdr(l.cost_per_meter)}/m)
+                                  {l.notes ? ` • ${l.notes}` : ''}
+                                </p>
+                              </div>
+                              {logs.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        `Batalkan & hapus riwayat restock +${l.meters_added}m tanggal ${l.purchased_at}? Sisa meter akan dikurangi kembali & mutasi kas terkait akan dihapus.`
+                                      )
+                                    ) {
+                                      deleteRestockLog.mutate(l.id, {
+                                        onSuccess: () => toast.success('Riwayat restock dibatalkan'),
+                                        onError: (err) =>
+                                          toast.error(
+                                            err instanceof Error ? err.message : 'Gagal menghapus restock'
+                                          ),
+                                      })
+                                    }
+                                  }}
+                                  className="text-neutral-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                  title="Batalkan restock ini"
+                                >
+                                  <HandDrawnIcon name="trash" size={12} />
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             <Pagination
@@ -553,6 +782,186 @@ export function FabricTab({
         )}
       </section>
 
+      {/* MODAL + RESTOCK / REPEAT ORDER KAIN */}
+      {restockingRoll && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 shadow-xl border border-neutral-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
+                  Restock / Repeat Order Kain
+                </h3>
+                <p className="text-[11px] text-neutral-500">
+                  {restockingRoll.fabric_type} ({restockingRoll.color_name}) • Sisa saat ini:{' '}
+                  <strong>{restockingRoll.remaining_meters} m</strong> @{' '}
+                  {formatIdr(restockingRoll.cost_per_meter)}/m
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestockingRoll(null)}
+                className="text-neutral-400 hover:text-brand-plum cursor-pointer"
+              >
+                <HandDrawnIcon name="close" size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRestock} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Tanggal Beli</label>
+                  <input
+                    type="date"
+                    required
+                    value={rsDate}
+                    onChange={(e) => setRsDate(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Supplier</label>
+                  <input
+                    type="text"
+                    list="fabric-supplier-suggestions"
+                    required
+                    value={rsSupplier}
+                    onChange={(e) => setRsSupplier(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Satuan</label>
+                  <select
+                    value={rsUnit}
+                    onChange={(e) => setRsUnit(e.target.value as FabricPurchaseUnit)}
+                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2 bg-white"
+                  >
+                    <option value="yard">Yard</option>
+                    <option value="meter">Meter</option>
+                    <option value="kg">Kg</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Jumlah Tambah</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0.1}
+                    required
+                    value={rsQty}
+                    onChange={(e) => setRsQty(e.target.value)}
+                    placeholder="cth: 50"
+                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Total Harga (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={rsCost}
+                    onChange={(e) => setRsCost(e.target.value)}
+                    placeholder="1600000"
+                    className="w-full rounded-xl border border-neutral-300 px-2.5 py-2"
+                  />
+                </div>
+              </div>
+
+              {rsUnit === 'kg' && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                    Rasio Meter per Kg
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0.5}
+                    value={rsMetersPerKg}
+                    onChange={(e) => setRsMetersPerKg(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                  />
+                </div>
+              )}
+
+              {restockWeightedPreview && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-1 text-emerald-900">
+                  <div className="flex justify-between">
+                    <span>Tambahan Meter:</span>
+                    <strong>+{restockPreviewMeters} m ({formatIdr(restockWeightedPreview.addedCostPerMeter)}/m)</strong>
+                  </div>
+                  <div className="flex justify-between pt-1 border-t border-emerald-200">
+                    <span>Sisa Gabungan Baru:</span>
+                    <strong>{restockWeightedPreview.nextRemainingMeters} m</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Harga Rata-Rata Baru (Weighted Avg):</span>
+                    <strong>{formatIdr(restockWeightedPreview.nextCostPerMeter)}/m</strong>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-brand-plum cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rsRecordCf}
+                    onChange={(e) => setRsRecordCf(e.target.checked)}
+                  />
+                  <span>Otomatis potong saldo dompet (Cashflow Keluar)</span>
+                </label>
+                {rsRecordCf && (
+                  <select
+                    value={rsWalletId || defaultWalletId}
+                    onChange={(e) => setRsWalletId(e.target.value)}
+                    className="w-full rounded-xl border border-neutral-300 px-3 py-2 bg-white"
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        Bayar dari: {w.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {primaryLoan && (
+                  <label className="flex items-center gap-2 text-brand-plum cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rsLinkLoan}
+                      onChange={(e) => setRsLinkLoan(e.target.checked)}
+                    />
+                    <span>Hitung sebagai serapan pos Kain Modal Ayah</span>
+                  </label>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Catatan (opsional)</label>
+                <input
+                  type="text"
+                  value={rsNotes}
+                  onChange={(e) => setRsNotes(e.target.value)}
+                  placeholder="cth: Repeat order batch Februari"
+                  className="w-full rounded-xl border border-neutral-300 px-3 py-2"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setRestockingRoll(null)}>
+                  Batal
+                </Button>
+                <Button type="submit" variant="cta" size="sm" isLoading={restockFabric.isPending}>
+                  Simpan Restock Kain
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL EDIT ROLL KAIN (2 MODE) */}
       {editingRoll && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
@@ -560,10 +969,10 @@ export function FabricTab({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-heading uppercase tracking-wider font-bold text-brand-plum">
-                  Edit Roll Kain — {editingRoll.roll_code}
+                  Edit Master Kain — {editingRoll.roll_code}
                 </h3>
                 <p className="text-[11px] text-neutral-500">
-                  Total awal {editingRoll.total_meters}m • Sisa saat ini {editingRoll.remaining_meters}m
+                  Total masuk {editingRoll.total_meters}m • Sisa saat ini {editingRoll.remaining_meters}m
                 </p>
               </div>
               <button
@@ -655,6 +1064,7 @@ export function FabricTab({
                       </label>
                       <input
                         type="text"
+                        list="fabric-supplier-suggestions"
                         value={editSupplier}
                         onChange={(e) => setEditSupplier(e.target.value)}
                         required
@@ -670,6 +1080,7 @@ export function FabricTab({
                       </label>
                       <input
                         type="text"
+                        list="fabric-type-suggestions"
                         value={editType}
                         onChange={(e) => setEditType(e.target.value)}
                         required
@@ -680,6 +1091,7 @@ export function FabricTab({
                       <label className="block text-[11px] font-semibold text-neutral-600 mb-1">Warna</label>
                       <input
                         type="text"
+                        list="fabric-color-suggestions"
                         value={editColor}
                         onChange={(e) => setEditColor(e.target.value)}
                         required
@@ -769,7 +1181,7 @@ export function FabricTab({
                       checked={editSyncCf}
                       onChange={(e) => setEditSyncCf(e.target.checked)}
                     />
-                    <span>Sinkronkan perubahan harga & tanggal ke Mutasi Kas</span>
+                    <span>Sinkronkan perubahan harga &amp; tanggal ke Mutasi Kas</span>
                   </label>
                   {editSyncCf && (
                     <select

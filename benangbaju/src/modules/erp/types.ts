@@ -89,6 +89,23 @@ export interface FinanceOverviewData {
 
 export type FabricPurchaseUnit = 'meter' | 'yard' | 'kg'
 
+export interface FabricRestockLog {
+  id: string
+  fabric_roll_id: string
+  supplier_name: string
+  purchase_unit: FabricPurchaseUnit
+  purchase_qty: number
+  meters_per_kg: number | null
+  meters_added: number
+  total_cost: number
+  cost_per_meter: number
+  wallet_id: string | null
+  loan_id: string | null
+  purchased_at: string
+  notes: string | null
+  created_at: string
+}
+
 export interface FabricRoll {
   id: string
   roll_code: string
@@ -106,6 +123,7 @@ export interface FabricRoll {
   loan_id: string | null
   purchased_at: string
   notes: string | null
+  restock_logs?: FabricRestockLog[]
 }
 
 export interface TailorVendor {
